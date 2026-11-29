@@ -1,0 +1,16 @@
+# Your own settings and secrets: NEVER commit these
+config/impostazioni.json
+config/segreti.json
+config/*.json
+!config/*.esempio.json
+
+# Runtime data (history, layout, session key)
+data/
+
+# Python / OS junk
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.log
+*.tar.gz
