@@ -122,3 +122,10 @@ Ideas, bug reports and new widgets are welcome: see [CONTRIBUTING.md](CONTRIBUTI
 ## License
 
 [MIT](LICENSE). Fonts: [Montserrat](https://github.com/JulietaUla/Montserrat) and [Geist Mono](https://github.com/vercel/geist-font), both under the SIL Open Font License (see `static/fonts`).
+
+## ☕ Support the project
+
+Hommet is free and open source. If you find it useful, you can buy me a coffee:
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Hommet-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/leomet)
+
