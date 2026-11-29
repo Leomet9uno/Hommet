@@ -1,0 +1,7 @@
+config/impostazioni.json
+config/segreti.json
+data/
+docs/
+.git/
+__pycache__/
+*.log
