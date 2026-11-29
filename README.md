@@ -40,11 +40,19 @@ App icons come from the excellent [homarr-labs/dashboard-icons](https://github.c
 
 You need a machine on your home network that is always on (a Raspberry Pi is perfect) with Docker installed.
 
+**Option A – one command** (ready-made image for amd64, arm64 and armv7, e.g. Raspberry Pi):
+
 ```bash
-git clone https://github.com/Leomet9uno/Hommet.git
-cd Hommet
-docker compose up -d --build
+docker run -d --name hommet --restart unless-stopped --network host \
+  -v ./hommet/config:/app/config -v ./hommet/data:/app/data \
+  ghcr.io/leomet9uno/hommet:latest
 ```
+
+**Option B – Docker Compose**: download [`docker-compose.yml`](docker-compose.yml) and run `docker compose up -d`.
+
+**Option C – from source**: `git clone https://github.com/Leomet9uno/Hommet.git && cd Hommet && python3 server.py` (Python 3.10+, no dependencies).
+
+`--network host` is needed for ping and Wake-on-LAN. The default port is 8080 (change it with `-e PORT=…`).
 
 Then open `http://<your-server-ip>:8080`. The first time, Hommet greets you with a short setup:
 
@@ -56,16 +64,14 @@ Then open `http://<your-server-ip>:8080`. The first time, Hommet greets you with
 ![Setup, step 1](docs/setup-1.png)
 ![Setup, step 2](docs/setup-2.png)
 
-Without Docker: `python3 server.py` (Python 3.10+) also works.
-
 ## Configuration
 
 Everything you set in the browser is stored in the `config` folder:
 
-- **`impostazioni.json`**: settings (no secrets).
-- **`segreti.json`**: passwords, API keys and calendar links. It is only readable by its owner, and Hommet **never sends secrets back to the browser**: saved keys show as "••••••".
+- **`settings.json`**: settings (no secrets).
+- **`secrets.json`**: passwords, API keys and calendar links. It is only readable by its owner, and Hommet **never sends secrets back to the browser**: saved keys show as "••••••".
 
-You can still edit these files by hand if you prefer (see `config/*.esempio.json` for an example), then restart Hommet.
+You can still edit these files by hand if you prefer (see `config/settings.example.json` and `config/secrets.example.json`), then restart Hommet.
 
 ### Where to find the keys
 
@@ -94,12 +100,20 @@ Then, in ⚙ → Apps and devices, set that device's **Health agent** to `http:/
 - Hommet is meant for your **home network** (or a VPN like Tailscale/WireGuard). Don't expose it directly to the internet.
 - Set a **page password**: without it, anyone on your network can restart apps, wake your PC or change the settings.
 - Until the first setup is saved, the setup page is open to anyone on your network: complete it right after installing.
-- `segreti.json` and the `data` folder are ignored by git: never upload them.
+- `secrets.json` and the `data` folder are ignored by git: never upload them.
 - Give TrueNAS a **dedicated, limited user**, not your admin account.
+
+## Updating
+
+```bash
+docker pull ghcr.io/leomet9uno/hommet:latest && docker rm -f hommet   # then run the same docker run command again
+```
+
+Your settings live in the `config` folder and are kept.
 
 ## Contributing
 
-Ideas, bug reports and new widgets are welcome: open an issue or a pull request. Each data source is a small `collect_*` function in `server.py` and a `render*` function in `static/app.js`.
+Ideas, bug reports and new widgets are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -1,8 +1,6 @@
 # Your own settings and secrets: NEVER commit these
-config/impostazioni.json
-config/segreti.json
 config/*.json
-!config/*.esempio.json
+!config/*.example.json
 
 # Runtime data (history, layout, session key)
 data/
@@ -14,3 +12,4 @@ __pycache__/
 Thumbs.db
 *.log
 *.tar.gz
+*.zip

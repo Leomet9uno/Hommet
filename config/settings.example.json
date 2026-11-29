@@ -1,46 +1,46 @@
 {
-  "lingua": "it",
-  "nome": "Casa Rossi",
-  "persona": "Marco",
-  "app": [
+  "language": "en",
+  "name": "Smith Home",
+  "person": "Alex",
+  "apps": [
     {
-      "gruppo": "NAS",
-      "app": [
+      "group": "NAS",
+      "apps": [
         {
-          "nome": "TrueNAS",
+          "name": "TrueNAS",
           "url": "http://192.168.1.50",
-          "icona": "truenas-scale",
+          "icon": "truenas-scale",
           "monitor": "TrueNAS"
         },
         {
-          "nome": "Immich",
+          "name": "Immich",
           "url": "http://192.168.1.50:2283",
-          "icona": "immich",
+          "icon": "immich",
           "monitor": "Immich",
           "truenas": "immich"
         },
         {
-          "nome": "Jellyfin",
+          "name": "Jellyfin",
           "url": "http://192.168.1.50:8096",
-          "icona": "jellyfin",
+          "icon": "jellyfin",
           "monitor": "Jellyfin",
           "truenas": "jellyfin"
         }
       ]
     },
     {
-      "gruppo": "Rete",
-      "app": [
+      "group": "Network",
+      "apps": [
         {
-          "nome": "AdGuard",
+          "name": "AdGuard",
           "url": "http://192.168.1.60:3000",
-          "icona": "adguard-home",
+          "icon": "adguard-home",
           "monitor": "AdGuard"
         },
         {
-          "nome": "Router",
+          "name": "Router",
           "url": "http://192.168.1.1",
-          "icona": "router",
+          "icon": "router",
           "monitor": "Router"
         }
       ]
@@ -48,19 +48,19 @@
   ],
   "uptime_kuma": {
     "url": "http://192.168.1.60:3001",
-    "pagina": "home"
+    "status_page": "home"
   },
   "adguard": [
     {
-      "nome": "AdGuard",
+      "name": "AdGuard",
       "url": "http://192.168.1.60:3000",
-      "utente_segreto": "adguard_utente",
-      "password_segreta": "adguard_password"
+      "username_secret": "adguard_1_username",
+      "password_secret": "adguard_1_password"
     }
   ],
-  "riavvio_automatico": {
-    "attivo": false,
-    "minuti": 5
+  "auto_restart": {
+    "enabled": false,
+    "minutes": 5
   },
   "truenas": {
     "url": "https://192.168.1.50",
@@ -71,46 +71,46 @@
   },
   "paperless": {
     "url": "http://192.168.1.50:8000",
-    "url_pubblico": "http://192.168.1.50:8000"
+    "public_url": "http://192.168.1.50:8000"
   },
-  "calendario": {
-    "giorni": 10,
+  "calendar": {
+    "days": 10,
     "link": "https://calendar.google.com"
   },
-  "rss_titolo": "Tecnologia",
-  "rss": [
+  "news_title": "Tech",
+  "feeds": [
     {
-      "nome": "The Verge",
+      "name": "The Verge",
       "url": "https://www.theverge.com/rss/index.xml"
     },
     {
-      "nome": "Ars Technica",
+      "name": "Ars Technica",
       "url": "https://feeds.arstechnica.com/arstechnica/index"
     }
   ],
-  "rete": {
+  "network": {
     "broadcast": "192.168.1.255"
   },
-  "dispositivi": [
+  "devices": [
     {
       "id": "pc",
-      "nome": "PC",
+      "name": "PC",
       "ip": "192.168.1.20",
       "mac": "00:11:22:33:44:55",
-      "descr": "Desktop"
+      "description": "Desktop"
     },
     {
       "id": "server",
-      "nome": "Raspberry Pi",
+      "name": "Raspberry Pi",
       "ip": "192.168.1.60",
-      "questo": true,
-      "descr": "Questo server"
+      "this_server": true,
+      "description": "This server"
     },
     {
       "id": "router",
-      "nome": "Router",
+      "name": "Router",
       "ip": "192.168.1.1",
-      "descr": "192.168.1.1"
+      "description": "192.168.1.1"
     }
   ]
 }

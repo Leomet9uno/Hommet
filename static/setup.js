@@ -32,7 +32,7 @@
     const c = W.cfg, on = isOn(id);
     if (id === "calendario") { W.on.calendario = !on; if (!on && !W.cals.length) W.cals.push({ nome: Tx("Personale", "Personal"), colore: "#5B8CFF", url: "", presente: false }); return; }
     if (id === "hetzner") { W.on.hetzner = !on; return; }
-    if (id === "adguard") { c.adguard = on ? [] : [{ nome: "AdGuard", url: "http://", utente_segreto: "adguard_1_utente", password_segreta: "adguard_1_password" }]; return; }
+    if (id === "adguard") { c.adguard = on ? [] : [{ nome: "AdGuard", url: "http://", utente_segreto: "adguard_1_username", password_segreta: "adguard_1_password" }]; return; }
     if (id === "rss") { c.rss = on ? [] : [{ nome: "", url: "" }]; return; }
     if (on) delete c[id];
     else c[id] = id === "truenas" ? { url: "https://", pool: "" } : id === "uptime_kuma" ? { url: "http://", pagina: "" } : { url: "http://" };
@@ -201,7 +201,7 @@
     if (!W.on.calendario) { delete c.calendario; }
     const segreti = { ...W.sec };
     // AdGuard: chiavi dei segreti uniche / unique secret keys
-    (c.adguard || []).forEach((a, i) => { a.utente_segreto = a.utente_segreto || `adguard_${i + 1}_utente`; a.password_segreta = a.password_segreta || `adguard_${i + 1}_password`; });
+    (c.adguard || []).forEach((a, i) => { a.utente_segreto = a.utente_segreto || `adguard_${i + 1}_username`; a.password_segreta = a.password_segreta || `adguard_${i + 1}_password`; });
     if (!W.on.hetzner) segreti.hetzner_token = null;
     (c.rss || []).splice(0, c.rss ? c.rss.length : 0, ...(c.rss || []).filter(f => f.url));
     (c.app || []).forEach(g => { g.app = (g.app || []).filter(a => a.nome || a.url); g.app.forEach(a => Object.keys(a).forEach(k => { if (a[k] === "") delete a[k]; })); });
@@ -230,7 +230,7 @@
     if (b.dataset.test) { runTest(b.dataset.test, +(b.dataset.i || 0)); return; }
     if (b.dataset.add) {
       const a = b.dataset.add, c = W.cfg;
-      if (a === "adguard") { const n = c.adguard.length + 1; c.adguard.push({ nome: "AdGuard " + n, url: "http://", utente_segreto: `adguard_${n}_utente`, password_segreta: `adguard_${n}_password` }); }
+      if (a === "adguard") { const n = c.adguard.length + 1; c.adguard.push({ nome: "AdGuard " + n, url: "http://", utente_segreto: `adguard_${n}_username`, password_segreta: `adguard_${n}_password` }); }
       else if (a === "cal") W.cals.push({ nome: "", colore: "#F07A62", url: "", presente: false });
       else if (a === "rss") c.rss.push({ nome: "", url: "" });
       else if (a === "group") c.app.push({ gruppo: Tx("Nuovo gruppo", "New group"), app: [{ nome: "", url: "http://", icona: "" }] });

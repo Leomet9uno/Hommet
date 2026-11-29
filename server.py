@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Hommet - a beautiful self-hosted homescreen for your home lab / homescreen per la rete di casa.
+"""Hommet - a beautiful, lightweight homescreen for your home lab.
 
-Usa solo la libreria standard di Python: nessuna installazione richiesta.
-Legge le impostazioni da config/impostazioni.json e le chiavi da
-config/segreti.json, raccoglie i dati dai servizi in background e li
-serve alla pagina su /api/dati.
+Python standard library only: nothing to install.
+Reads config/settings.json and config/secrets.json (written by the setup page),
+collects data from your services in background threads and serves the page
+plus a small JSON API (/api/dati, /api/config, ...).
+
+Note for contributors: internal names and comments are partly in Italian
+(the project started as a personal Italian homescreen). Config files and the
+UI are fully English/Italian; see KEYS_IT_EN for the key mapping.
 """
 import base64
 import email.utils
@@ -50,11 +54,42 @@ def load_json(path, default):
         return default
 
 
-CFG = load_json(os.path.join(CFG_DIR, "impostazioni.json"), {})
-SEC = load_json(os.path.join(CFG_DIR, "segreti.json"), {})
+# --- configuration files: config/settings.json + config/secrets.json (English keys).
+# Internally the code still uses the original Italian key names; the two maps below
+# translate at load/save time, so old impostazioni.json/segreti.json files keep working.
+KEYS_IT_EN = {
+    "nome": "name", "persona": "person", "app": "apps", "gruppo": "group", "icona": "icon",
+    "pagina": "status_page", "utente_segreto": "username_secret", "password_segreta": "password_secret",
+    "riavvio_automatico": "auto_restart", "attivo": "enabled", "minuti": "minutes",
+    "url_pubblico": "public_url", "calendario": "calendar", "giorni": "days", "rss_titolo": "news_title",
+    "rss": "feeds", "rete": "network", "dispositivi": "devices", "descr": "description",
+    "questo": "this_server", "salute": "health_agent", "totale_gb": "total_gb", "lingua": "language",
+    "colore": "color", "password_pagina": "page_password", "truenas_chiave_api": "truenas_api_key",
+    "calendari_ical": "ical_calendars",
+}
+KEYS_EN_IT = {v: k for k, v in KEYS_IT_EN.items()}
 
 
-LANG = "en" if str(CFG.get("lingua", "it")).lower().startswith("en") else "it"
+def _remap(obj, table):
+    if isinstance(obj, dict):
+        return {table.get(k, k): _remap(v, table) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_remap(v, table) for v in obj]
+    return obj
+
+
+def _load_config(new_name, old_name):
+    new_path, old_path = os.path.join(CFG_DIR, new_name), os.path.join(CFG_DIR, old_name)
+    if os.path.exists(new_path):
+        return _remap(load_json(new_path, {}), KEYS_EN_IT)
+    return load_json(old_path, {})  # Italian file from Hommet 0.1/0.2: already internal
+
+
+CFG = _load_config("settings.json", "impostazioni.json")
+SEC = _load_config("secrets.json", "segreti.json")
+
+
+LANG = "it" if str(CFG.get("lingua", "en")).lower().startswith("it") else "en"
 
 
 _TL = threading.local()  # lingua della singola richiesta (es. pulsante "Prova" al primo avvio)
@@ -67,7 +102,7 @@ def L(it, en):
 
 def secret(key):
     v = SEC.get(key)
-    if not v or (isinstance(v, str) and v.startswith("INSERISCI")):
+    if not v or (isinstance(v, str) and v.startswith(("INSERISCI", "PASTE_HERE"))):
         return None
     return v
 
@@ -118,7 +153,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None):
-    h = {"User-Agent": "Hommet/0.2", "Accept": "*/*"}
+    h = {"User-Agent": "Hommet/0.3", "Accept": "*/*"}
     if headers:
         h.update(headers)
     if auth:
@@ -789,7 +824,7 @@ def parse_ics(text, color, cal_name, win_start, win_end):
 
 def collect_calendar():
     cals = SEC.get("calendari_ical") or []
-    cals = [c for c in cals if c.get("url") and not c["url"].startswith("INSERISCI")]
+    cals = [c for c in cals if c.get("url") and not c["url"].startswith(("INSERISCI", "PASTE_HERE"))]
     if not cals:
         raise RuntimeError(L("nessun calendario: inserisci il link iCal segreto", "no calendar: add your secret iCal link"))
     days = CFG.get("calendario", {}).get("giorni", 10)
@@ -1173,7 +1208,7 @@ def _link(section, app_name):
 
 def active_widgets():
     """Widget da mostrare: solo quelli dei servizi configurati."""
-    cal = [c for c in (SEC.get("calendari_ical") or []) if c.get("url") and not str(c["url"]).startswith("INSERISCI")]
+    cal = [c for c in (SEC.get("calendari_ical") or []) if c.get("url") and not str(c["url"]).startswith(("INSERISCI", "PASTE_HERE"))]
     on = {
         "adg": bool(CFG.get("adguard")),
         "svc": bool(CFG.get("uptime_kuma", {}).get("url")),
@@ -1195,14 +1230,14 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
 
 
 # ------------------------------------------------------- configurazione web
-CFG_FILE = os.path.join(CFG_DIR, "impostazioni.json")
-SEC_FILE = os.path.join(CFG_DIR, "segreti.json")
+CFG_FILE = os.path.join(CFG_DIR, "settings.json")
+SEC_FILE = os.path.join(CFG_DIR, "secrets.json")
 SECRET_KEYS = ["password_pagina", "truenas_chiave_api", "paperless_token", "hetzner_token",
                "telegram_token", "telegram_chat_id"]
 
 
 def first_run():
-    return not os.path.exists(CFG_FILE)
+    return not (os.path.exists(CFG_FILE) or os.path.exists(os.path.join(CFG_DIR, "impostazioni.json")))
 
 
 def config_view():
@@ -1213,7 +1248,7 @@ def config_view():
     keys.discard("")
     present = {k: bool(secret(k)) for k in keys}
     cals = [{"nome": c.get("nome", ""), "colore": c.get("colore", "#5B8CFF"),
-             "presente": bool(c.get("url")) and not str(c.get("url")).startswith("INSERISCI")}
+             "presente": bool(c.get("url")) and not str(c.get("url")).startswith(("INSERISCI", "PASTE_HERE"))}
             for c in (SEC.get("calendari_ical") or [])]
     return {"impostazioni": CFG, "segreti": present, "calendari": cals,
             "primo_avvio": first_run(), "lingua": CFG.get("lingua")}
@@ -1251,8 +1286,8 @@ def save_config(body):
             if url:
                 cals.append({"nome": str(c.get("nome") or "")[:60], "colore": str(c.get("colore") or "#5B8CFF")[:20], "url": url})
         sec["calendari_ical"] = cals
-    _write_json(SEC_FILE, sec, private=True)
-    _write_json(CFG_FILE, new_cfg)
+    _write_json(SEC_FILE, _remap(sec, KEYS_IT_EN), private=True)
+    _write_json(CFG_FILE, _remap(new_cfg, KEYS_IT_EN))
     log(L("impostazioni salvate dalla pagina: riavvio", "settings saved from the page: restarting"))
     save_state(force=True)
 
@@ -1449,9 +1484,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
-    log(f"Hommet avviato sulla porta {PORT}")
+    log(L(f"Hommet avviato sulla porta {PORT}", f"Hommet started on port {PORT}"))
     if not SEC:
-        log("config/segreti.json mancante o vuoto: i servizi che richiedono chiavi non funzioneranno")
+        log(L("nessun segreto salvato: i servizi che richiedono chiavi non funzioneranno", "no secrets saved yet: services that need keys won't work"))
     if not CFG:
         log(L("Prima configurazione: apri la pagina nel browser", "First setup: open the page in your browser"))
     act = set(active_widgets())
@@ -1463,9 +1498,9 @@ def main():
             continue  # servizio non configurato: niente richieste inutili
         threading.Thread(target=run_job, args=(name, fn, every), daemon=True).start()
     if page_password():
-        log("Pagina protetta da password")
+        log(L("Pagina protetta da password", "Page protected by password"))
     else:
-        log("ATTENZIONE: pagina SENZA password (imposta HOMMET_PASSWORD o password_pagina)")
+        log(L("ATTENZIONE: pagina SENZA password (impostala dall'ingranaggio ⚙ o con HOMMET_PASSWORD)", "WARNING: page has NO password (set one from the ⚙ gear or with HOMMET_PASSWORD)"))
     threading.Thread(target=saver, daemon=True).start()
     import signal
 

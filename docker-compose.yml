@@ -1,12 +1,13 @@
 services:
   hommet:
-    build: .
+    image: ghcr.io/leomet9uno/hommet:latest
+    # build: .                  # use this instead to build from source
     container_name: hommet
     restart: unless-stopped
-    network_mode: host          # needed for Wake-on-LAN and ping / serve per Wake-on-LAN e ping
+    network_mode: host          # needed for ping and Wake-on-LAN
     environment:
       - PORT=8080
-      # - HOMMET_PASSWORD=change-me   # optional page password / password della pagina (facoltativa)
+      # - HOMMET_PASSWORD=change-me   # optional: page password (you can also set it in the setup page)
     volumes:
       - ./config:/app/config
       - ./data:/app/data

@@ -1,0 +1,37 @@
+# Contributing to Hommet
+
+Thanks for your interest! Hommet is meant to stay **small, dependency-free and easy to run on a Raspberry Pi**.
+
+## Running locally
+
+```bash
+git clone https://github.com/Leomet9uno/Hommet.git && cd Hommet
+CONFIG_DIR=./config DATA_DIR=./data PORT=8080 python3 server.py
+```
+
+Open http://localhost:8080 and complete the setup. No build step: edit the files and reload the page.
+
+## How it is organised
+
+| File | What it does |
+|---|---|
+| `server.py` | Python standard library only. Background `collect_*` functions poll each service and store the result with `set_source()`; `build_payload()` serves it at `/api/dati`. Also: setup API (`/api/config`, `/api/prova`), login, Wake-on-LAN, TrueNAS app restart. |
+| `static/app.js` | Renders the dashboard. Each widget is a `render*` function; `T("italiano", "English")` returns the text in the current language. |
+| `static/setup.js` | The 4-step setup page. |
+| `static/style.css` | All styles (dark theme, Montserrat + Geist Mono). |
+| `extra/salute.py` | Optional tiny health agent for a second device. |
+
+Internal variable names and some comments are in Italian (the project started as a personal Italian homescreen). Config files use English keys; `KEYS_IT_EN` in `server.py` maps them.
+
+## Adding a widget for a new service
+
+1. **Server**: add `collect_myservice()` that reads its settings from `CFG`, its keys with `secret("…")`, and calls `set_source("myservice", {...})`. Register it in `JOBS` with a refresh interval, and add it to `active_widgets()` so the widget only shows when configured.
+2. **Setup**: add a test in `test_service()` and a card in `SERVICES` / `serviceBody()` in `static/setup.js`.
+3. **Page**: add `renderMyservice()` in `static/app.js`, register it in `WIDGETS` and `DEFAULT_LAYOUT`. Use `T(it, en)` for every text.
+4. Keep it light: one request every minute or less, timeouts on every call, never send secrets to the browser.
+
+## Pull requests
+
+- One feature per pull request, with a screenshot if it changes the page.
+- Test on a narrow (phone) and a wide screen.
+- Never include real addresses, keys or personal data in examples or screenshots.
