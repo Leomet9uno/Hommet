@@ -111,6 +111,10 @@ docker pull ghcr.io/leomet9uno/hommet:latest && docker rm -f hommet   # then run
 
 Your settings live in the `config` folder and are kept.
 
+## How it was made
+
+Hommet is a **vibe-coded** project: the ideas, design choices and real-world testing are by [Leomet9uno](https://github.com/Leomet9uno), while the code was written together with an AI assistant ([Claude](https://claude.ai)). It started as the dashboard for my own home server and grew from there.
+
 ## Contributing
 
 Ideas, bug reports and new widgets are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).

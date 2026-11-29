@@ -110,6 +110,10 @@ docker pull ghcr.io/leomet9uno/hommet:latest && docker rm -f hommet   # poi rila
 
 Le impostazioni stanno nella cartella `config` e restano.
 
+## Come è nato
+
+Hommet è un progetto fatto in **vibe coding**: idee, scelte di design e prove sul campo sono di [Leomet9uno](https://github.com/Leomet9uno), mentre il codice è stato scritto insieme a un assistente IA ([Claude](https://claude.ai)). È nato come pagina per il mio server di casa ed è cresciuto da lì.
+
 ## Contribuire
 
 Idee, segnalazioni e nuovi widget sono benvenuti: vedi [CONTRIBUTING.md](CONTRIBUTING.md) (in inglese).
