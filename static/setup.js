@@ -1,0 +1,269 @@
+"use strict";
+// Hommet — configurazione dal browser / browser setup (4 passi / 4 steps)
+(function () {
+  let W = null; // stato della configurazione / setup state
+  const Tx = (it, en) => (typeof T === "function" ? T(it, en) : it);
+  const e = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const clone = o => JSON.parse(JSON.stringify(o || {}));
+  const post = (path, body) => fetch(path, { method: "POST", headers: { "X-Hommet": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  // servizi / services: chiave sezione, icona, titolo, descrizione
+  const SERVICES = [
+    { id: "truenas", icon: "truenas-scale", name: "TrueNAS", d: () => Tx("Spazio, dischi, allarmi, backup, riavvio app", "Space, disks, alerts, backups, app restart") },
+    { id: "uptime_kuma", icon: "uptime-kuma", name: "Uptime Kuma", d: () => Tx("Stato dei servizi nelle 24 ore", "Service status over 24 hours") },
+    { id: "adguard", icon: "adguard-home", name: "AdGuard Home", d: () => Tx("Pubblicità bloccate (anche più server)", "Blocked ads (one or more servers)") },
+    { id: "scrutiny", icon: "scrutiny", name: "Scrutiny", d: () => Tx("Salute e temperatura dei dischi", "Disk health and temperature") },
+    { id: "paperless", icon: "paperless-ngx", name: "Paperless-ngx", d: () => Tx("Ultimi documenti", "Latest documents") },
+    { id: "calendario", icon: "google-calendar", name: () => Tx("Calendario", "Calendar"), d: () => Tx("Google, Apple, Outlook (link iCal)", "Google, Apple, Outlook (iCal link)") },
+    { id: "rss", icon: "rss", name: () => Tx("Notizie (RSS)", "News (RSS)"), d: () => Tx("Qualsiasi sito con un feed", "Any site with a feed") },
+    { id: "hetzner", icon: "hetzner", name: "Hetzner Storage Box", d: () => Tx("Spazio usato dal backup in cloud", "Cloud backup space used") },
+  ];
+  const nm = s => (typeof s.name === "function" ? s.name() : s.name);
+
+  function isOn(id) {
+    const c = W.cfg;
+    if (id === "calendario") return W.on.calendario;
+    if (id === "hetzner") return W.on.hetzner;
+    if (id === "adguard") return Array.isArray(c.adguard) && c.adguard.length > 0;
+    if (id === "rss") return Array.isArray(c.rss) && c.rss.length > 0;
+    return !!(c[id] && c[id].url !== undefined);
+  }
+  function toggle(id) {
+    const c = W.cfg, on = isOn(id);
+    if (id === "calendario") { W.on.calendario = !on; if (!on && !W.cals.length) W.cals.push({ nome: Tx("Personale", "Personal"), colore: "#5B8CFF", url: "", presente: false }); return; }
+    if (id === "hetzner") { W.on.hetzner = !on; return; }
+    if (id === "adguard") { c.adguard = on ? [] : [{ nome: "AdGuard", url: "http://", utente_segreto: "adguard_1_utente", password_segreta: "adguard_1_password" }]; return; }
+    if (id === "rss") { c.rss = on ? [] : [{ nome: "", url: "" }]; return; }
+    if (on) delete c[id];
+    else c[id] = id === "truenas" ? { url: "https://", pool: "" } : id === "uptime_kuma" ? { url: "http://", pagina: "" } : { url: "http://" };
+  }
+
+  // ---------------------------------------------------------------- campi / fields
+  const field = (label, path, val, opt = {}) => `<label class="sf${opt.wide ? " wide" : ""}"><span>${label}</span><input data-p="${path}" value="${e(val ?? "")}" ${opt.type ? `type="${opt.type}"` : ""} placeholder="${e(opt.ph || "")}" ${opt.mono ? 'class="mono"' : ""} autocomplete="off" spellcheck="false"></label>`;
+  const secretField = (label, key) => {
+    const has = W.present[key], v = W.sec[key];
+    return `<label class="sf"><span>${label}</span><input data-s="${key}" type="password" value="${e(v || "")}" placeholder="${has ? Tx("•••••• salvata (lascia vuoto)", "•••••• saved (leave empty)") : Tx("incolla qui", "paste here")}" autocomplete="new-password"></label>`;
+  };
+  const res = id => { const r = W.res[id]; return r ? `<span class="${r.ok ? "ok" : r.busy ? "wait" : "ko"}">● ${e(r.msg)}</span>` : `<span class="t2"></span>`; };
+  const testBtn = (id, extra = "") => `<button class="mini" data-test="${id}" ${extra}>${Tx("Prova", "Test")}</button>`;
+
+  function serviceBody(id) {
+    const c = W.cfg;
+    if (id === "truenas") return `${field("URL", "truenas.url", c.truenas.url, { mono: 1, ph: "https://192.168.1.50" })}${secretField(Tx("Chiave API", "API key"), "truenas_chiave_api")}
+      ${field(Tx("Pool (vuoto = il primo)", "Pool (empty = first)"), "truenas.pool", c.truenas.pool, { mono: 1 })}
+      <label class="sf chk"><input type="checkbox" data-chk="riavvio" ${c.riavvio_automatico && c.riavvio_automatico.attivo ? "checked" : ""}><span>${Tx("Riavvia da solo un'app che non risponde da", "Auto-restart an app that is down for")} <input class="tiny" data-p="riavvio_automatico.minuti" value="${e((c.riavvio_automatico || {}).minuti || 5)}"> min</span></label>
+      <div class="sres">${res(id)}${testBtn(id)}</div>`;
+    if (id === "uptime_kuma") return `${field("URL", "uptime_kuma.url", c.uptime_kuma.url, { mono: 1, ph: "http://192.168.1.60:3001" })}${field(Tx("Pagina di stato (slug)", "Status page (slug)"), "uptime_kuma.pagina", c.uptime_kuma.pagina, { mono: 1, ph: "home" })}
+      <div class="hint">${Tx("Crea in Uptime Kuma una pagina di stato con i monitor da mostrare.", "Create a status page in Uptime Kuma with the monitors to show.")}</div><div class="sres">${res(id)}${testBtn(id)}</div>`;
+    if (id === "scrutiny") return `${field("URL", "scrutiny.url", c.scrutiny.url, { mono: 1, ph: "http://192.168.1.50:8080" })}<div class="sres">${res(id)}${testBtn(id)}</div>`;
+    if (id === "paperless") return `${field("URL", "paperless.url", c.paperless.url, { mono: 1, ph: "http://192.168.1.50:8000" })}${secretField("Token API", "paperless_token")}
+      ${field(Tx("Indirizzo per aprire i documenti (facoltativo)", "Address to open documents (optional)"), "paperless.url_pubblico", c.paperless.url_pubblico, { mono: 1 })}<div class="sres">${res(id)}${testBtn(id)}</div>`;
+    if (id === "hetzner") return `${secretField(Tx("Token API (sola lettura)", "API token (read only)"), "hetzner_token")}<div class="sres">${res(id)}${testBtn(id)}</div>`;
+    if (id === "adguard") return c.adguard.map((a, i) => `<div class="sub">${field(Tx("Nome", "Name"), `adguard.${i}.nome`, a.nome)}${field("URL", `adguard.${i}.url`, a.url, { mono: 1, ph: "http://192.168.1.60:3000" })}
+      ${secretField(Tx("Utente", "Username"), a.utente_segreto)}${secretField("Password", a.password_segreta)}
+      <div class="sres">${res("adguard" + i)}<span>${c.adguard.length > 1 ? `<button class="mini" data-del="adguard.${i}">✕</button>` : ""}${testBtn("adguard", `data-i="${i}"`)}</span></div></div>`).join("") +
+      `<button class="mini add" data-add="adguard">+ ${Tx("Aggiungi server", "Add server")}</button>`;
+    if (id === "calendario") return W.cals.map((k, i) => `<div class="sub">${field(Tx("Nome", "Name"), `cal.${i}.nome`, k.nome)}<label class="sf"><span>${Tx("Link iCal segreto", "Secret iCal link")}</span><input data-cal="${i}" type="password" value="${e(k.url)}" placeholder="${k.presente ? Tx("•••••• salvato (lascia vuoto)", "•••••• saved (leave empty)") : "https://calendar.google.com/…/basic.ics"}" autocomplete="off"></label>
+      <div class="sres">${res("cal" + i)}<span><input type="color" data-calcol="${i}" value="${e(k.colore)}">${W.cals.length > 1 ? `<button class="mini" data-del="cal.${i}">✕</button>` : ""}${testBtn("calendario", `data-i="${i}"`)}</span></div></div>`).join("") +
+      `${field(Tx("Giorni da mostrare", "Days ahead"), "calendario.giorni", (c.calendario || {}).giorni || 10)}${field(Tx("Link da aprire (facoltativo)", "Link to open (optional)"), "calendario.link", (c.calendario || {}).link, { ph: "https://calendar.google.com" })}
+      <button class="mini add" data-add="cal">+ ${Tx("Aggiungi calendario", "Add calendar")}</button>
+      <div class="hint">${Tx("Google Calendar → impostazioni del calendario → Indirizzo segreto in formato iCal.", "Google Calendar → calendar settings → Secret address in iCal format.")}</div>`;
+    if (id === "rss") return `${field(Tx("Titolo del riquadro", "Widget title"), "rss_titolo", c.rss_titolo, { ph: Tx("Notizie", "News") })}` + c.rss.map((f, i) => `<div class="sub row2">${field(Tx("Nome", "Name"), `rss.${i}.nome`, f.nome)}${field("Feed URL", `rss.${i}.url`, f.url, { mono: 1 })}
+      <div class="sres">${res("rss" + i)}<span>${c.rss.length > 1 ? `<button class="mini" data-del="rss.${i}">✕</button>` : ""}${testBtn("rss", `data-i="${i}"`)}</span></div></div>`).join("") +
+      `<button class="mini add" data-add="rss">+ ${Tx("Aggiungi feed", "Add feed")}</button>`;
+    return "";
+  }
+
+  // ---------------------------------------------------------------- passi / steps
+  function step1() {
+    const pwHas = W.present.password_pagina;
+    return `<div class="s1"><div><div class="eyebrow">${W.first ? Tx("Benvenuto · prima configurazione", "Welcome · first setup") : Tx("Impostazioni · generale", "Settings · general")}</div>
+      <h1>${Tx("La tua casa,<br><em>in una pagina.</em>", "Your home,<br><em>on one page.</em>")}</h1>
+      <p class="lede">${Tx("Ci vogliono due minuti. Dimmi come ti chiami, scegli una password e poi colleghiamo i servizi che usi. Quelli che non hai, semplicemente non compaiono.", "It takes two minutes. Tell me your name, pick a password, then connect the services you use. The ones you don't have simply won't show up.")}</p>
+      <div class="pv"><span class="t2">${Tx("Anteprima del saluto", "Greeting preview")}</span><b>${typeof greeting === "function" ? greeting(new Date().getHours()) : "Hi"}${W.cfg.persona ? `, <em>${e(W.cfg.persona)}.</em>` : "."}</b></div></div>
+      <div class="card sform">
+        ${field(Tx("Come ti chiami?", "What's your name?"), "persona", W.cfg.persona, { wide: 1 })}
+        ${field(Tx("Come si chiama la tua casa?", "What's your home called?"), "nome", W.cfg.nome, { wide: 1, ph: Tx("Casa Rossi", "Smith Home") })}
+        <div class="two">${secretField(Tx("Password della pagina", "Page password"), "password_pagina")}<label class="sf"><span>${Tx("Ripeti", "Repeat")}</span><input id="pw2" type="password" placeholder="${pwHas ? "••••••" : ""}" autocomplete="new-password"></label></div>
+        <div class="hint">${pwHas ? Tx("Lascia vuoto per tenere quella di adesso.", "Leave empty to keep the current one.") : Tx("Consigliata: senza password chiunque in casa può riavviare le app o accendere il PC.", "Recommended: without a password anyone at home can restart apps or wake your PC.")}</div>
+        <label class="sf"><span>${Tx("Lingua", "Language")}</span><div class="langs"><button data-lang="it" class="${LANG === "it" ? "sel" : ""}">Italiano</button><button data-lang="en" class="${LANG === "en" ? "sel" : ""}">English</button></div></label>
+      </div></div>`;
+  }
+  function step2() {
+    return `<div class="shead"><div><div class="eyebrow">${Tx("Servizi", "Services")}</div><h2>${Tx("Cosa c'è <em>a casa tua?</em>", "What's <em>in your home?</em>")}</h2></div>
+      <div class="t2 sdesc">${Tx("Accendi quelli che usi. <b>Prova</b> controlla subito indirizzo e chiave.", "Turn on the ones you use. <b>Test</b> checks address and key right away.")}</div></div>
+      <div class="sgrid">${SERVICES.map(s => { const on = isOn(s.id); return `<div class="card svc-c${on ? "" : " spento"}"><div class="sh"><img src="${ICON_CDN}${s.icon}.png" alt="" onerror="this.style.visibility='hidden'"><div><div class="n">${e(nm(s))}</div><div class="d">${e(s.d())}</div></div><button class="tog${on ? " on" : ""}" data-tog="${s.id}" aria-label="on/off"></button></div>${on ? `<div class="sbody">${serviceBody(s.id)}</div>` : ""}</div>`; }).join("")}</div>`;
+  }
+  function step3() {
+    const c = W.cfg;
+    c.app = c.app || []; c.dispositivi = c.dispositivi || [];
+    const apps = c.app.map((g, gi) => `<div class="card grpc">${field(Tx("Gruppo", "Group"), `app.${gi}.gruppo`, g.gruppo, { wide: 1 })}
+      ${(g.app || []).map((a, ai) => `<div class="arow"><span class="aic">${a.icona ? `<img src="${a.icona.startsWith("http") ? e(a.icona) : ICON_CDN + e(a.icona) + ".png"}" alt="" onerror="this.style.visibility='hidden'">` : ""}</span>
+        ${field(Tx("Nome", "Name"), `app.${gi}.app.${ai}.nome`, a.nome)}${field("URL", `app.${gi}.app.${ai}.url`, a.url, { mono: 1 })}${field(Tx("Icona", "Icon"), `app.${gi}.app.${ai}.icona`, a.icona, { mono: 1, ph: "jellyfin" })}
+        ${field(Tx("Monitor Uptime Kuma", "Uptime Kuma monitor"), `app.${gi}.app.${ai}.monitor`, a.monitor)}${field(Tx("App TrueNAS", "TrueNAS app"), `app.${gi}.app.${ai}.truenas`, a.truenas, { mono: 1 })}
+        <button class="mini" data-del="app.${gi}.app.${ai}">✕</button></div>`).join("")}
+      <div class="sres"><button class="mini add" data-add="app.${gi}">+ ${Tx("App", "App")}</button><button class="mini" data-del="app.${gi}">${Tx("Elimina gruppo", "Delete group")}</button></div></div>`).join("");
+    const devs = c.dispositivi.map((d, i) => `<div class="arow dev">${field(Tx("Nome", "Name"), `dispositivi.${i}.nome`, d.nome)}${field("IP", `dispositivi.${i}.ip`, d.ip, { mono: 1 })}
+      ${field(Tx("MAC (per accenderlo)", "MAC (to power on)"), `dispositivi.${i}.mac`, d.mac, { mono: 1, ph: "aa:bb:cc:dd:ee:ff" })}${field(Tx("Descrizione", "Description"), `dispositivi.${i}.descr`, d.descr)}
+      ${field(Tx("Agente salute (facoltativo)", "Health agent (optional)"), `dispositivi.${i}.salute`, d.salute, { mono: 1, ph: "http://…:9101/" })}
+      <label class="sf chk"><input type="checkbox" data-chk="questo.${i}" ${d.questo ? "checked" : ""}><span>${Tx("È questo server", "This server")}</span></label>
+      <button class="mini" data-del="dispositivi.${i}">✕</button></div>`).join("");
+    return `<div class="shead"><div><div class="eyebrow">${Tx("App e dispositivi", "Apps and devices")}</div><h2>${Tx("Le tue <em>scorciatoie.</em>", "Your <em>shortcuts.</em>")}</h2></div>
+      <div class="t2 sdesc">${Tx("Icona: il nome di <a href='https://dashboardicons.com' target='_blank' rel='noopener'>dashboardicons.com</a> (es. jellyfin, plex). Monitor e App TrueNAS collegano l'icona allo stato e al riavvio.", "Icon: a name from <a href='https://dashboardicons.com' target='_blank' rel='noopener'>dashboardicons.com</a> (e.g. jellyfin, plex). Monitor and TrueNAS app link the icon to status and restart.")}</div></div>
+      <div class="s3"><div class="col">${apps}<button class="mini add" data-add="group">+ ${Tx("Aggiungi gruppo", "Add group")}</button></div>
+      <div class="col"><div class="card grpc"><div class="eyebrow" style="margin-bottom:10px">${Tx("Dispositivi", "Devices")}</div>${devs}
+      <div class="sres"><button class="mini add" data-add="dev">+ ${Tx("Dispositivo", "Device")}</button></div>
+      ${field(Tx("Broadcast per accendere (Wake-on-LAN)", "Wake-on-LAN broadcast"), "rete.broadcast", (c.rete || {}).broadcast, { mono: 1, ph: "192.168.1.255" })}</div></div></div>`;
+  }
+  function step4() {
+    const on = SERVICES.filter(s => isOn(s.id));
+    const nApps = (W.cfg.app || []).reduce((a, g) => a + (g.app || []).length, 0);
+    const pw = W.present.password_pagina || W.sec.password_pagina;
+    const tested = on.map(s => { const r = W.res[s.id] || W.res[s.id + "0"] || W.res[(s.id === "calendario" ? "cal" : s.id) + "0"]; return `<div class="sumr"><img src="${ICON_CDN}${s.icon}.png" alt="" onerror="this.style.visibility='hidden'"><span>${e(nm(s))}</span>${r ? `<b class="${r.ok ? "ok" : "ko"}">${e(r.msg)}</b>` : `<b class="t2">${Tx("non provato", "not tested")}</b>`}</div>`; }).join("");
+    return `<div class="shead"><div><div class="eyebrow">${Tx("Riepilogo", "Summary")}</div><h2>${Tx("Tutto <em>pronto?</em>", "All <em>set?</em>")}</h2></div></div>
+      <div class="s4"><div class="card">${tested || `<div class="t2">${Tx("Nessun servizio acceso: va bene anche così.", "No services turned on: that's fine too.")}</div>`}</div>
+      <div class="card sumside"><div class="big serif">${nApps}</div><div class="t2">${Tx("app", "apps")}</div><div class="big serif">${(W.cfg.dispositivi || []).length}</div><div class="t2">${Tx("dispositivi", "devices")}</div>
+      <div class="${pw ? "ok" : "ko"}" style="margin-top:14px">● ${pw ? Tx("Pagina protetta da password", "Page protected by password") : Tx("Pagina senza password", "Page without password")}</div>
+      <div id="serr" class="ko" style="margin-top:12px"></div></div></div>`;
+  }
+
+  const STEPS = [step1, step2, step3, step4];
+  function draw() {
+    const names = [Tx("Benvenuto", "Welcome"), Tx("Servizi", "Services"), Tx("App e dispositivi", "Apps & devices"), Tx("Riepilogo", "Summary")];
+    const brand = (W.cfg.nome || "Hommet").split(" ");
+    document.getElementById("app").innerHTML = `<div class="setup">
+      <div class="stop"><div class="brand">${brand.length > 1 ? `${e(brand[0])} <em>${e(brand.slice(1).join(" "))}</em>` : e(brand[0])}</div>
+      <div class="steps">${names.map((n, i) => `<button data-step="${i}" class="${i < W.step ? "fin" : i === W.step ? "cur" : ""}" title="${n}"><i></i><span>${n}</span></button>`).join("")}<span class="mono t2">${W.step + 1} ${Tx("di", "of")} 4</span>${W.first ? "" : `<button class="edbtn" data-close title="${Tx("Chiudi senza salvare", "Close without saving")}">✕</button>`}</div></div>
+      <div class="sbodyw">${STEPS[W.step]()}</div>
+      <div class="sfoot"><span class="t2">${W.step === 0 ? Tx("Potrai cambiare tutto dopo, dall'ingranaggio ⚙", "You can change everything later from the ⚙ gear") : ""}</span>
+      <div>${W.step ? `<button class="btn ghost" data-prev>← ${Tx("Indietro", "Back")}</button>` : ""}${W.step < 3 ? `<button class="btn light" data-next>${Tx("Avanti", "Next")} →</button>` : `<button class="btn light" data-save>${W.first ? Tx("Salva e apri Hommet", "Save and open Hommet") : Tx("Salva", "Save")}</button>`}</div></div></div>`;
+    document.getElementById("tab").style.display = "none";
+    document.getElementById("app").classList.add("plain");
+    document.documentElement.classList.add("free");
+  }
+
+  // ---------------------------------------------------------------- dati / data
+  function setPath(obj, path, val) {
+    const k = path.split("."); let o = obj;
+    for (let i = 0; i < k.length - 1; i++) { const n = /^\d+$/.test(k[i + 1]); o[k[i]] = o[k[i]] ?? (n ? [] : {}); o = o[k[i]]; }
+    o[k.at(-1)] = val;
+  }
+  function getParent(obj, path) { const k = path.split("."); let o = obj; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; return [o, k.at(-1)]; }
+
+  document.addEventListener("input", ev => {
+    if (!window.SETUP_OPEN) return;
+    const t = ev.target;
+    if (t.dataset.p) {
+      if (t.dataset.p.startsWith("cal.")) { const [, i, f] = t.dataset.p.split("."); W.cals[+i][f] = t.value; }
+      else setPath(W.cfg, t.dataset.p, t.dataset.p.endsWith("minuti") || t.dataset.p.endsWith("giorni") ? (parseInt(t.value) || "") : t.value);
+      if (t.dataset.p === "persona" || t.dataset.p === "nome") { const p = document.querySelector(".pv b"); if (p && t.dataset.p === "persona") p.innerHTML = `${greeting(new Date().getHours())}${t.value ? `, <em>${e(t.value)}.</em>` : "."}`; }
+    }
+    if (t.dataset.s) W.sec[t.dataset.s] = t.value;
+    if (t.dataset.cal) W.cals[+t.dataset.cal].url = t.value;
+    if (t.dataset.calcol) W.cals[+t.dataset.calcol].colore = t.value;
+  });
+  document.addEventListener("change", ev => {
+    if (!window.SETUP_OPEN) return;
+    const t = ev.target;
+    if (t.dataset.chk === "riavvio") { W.cfg.riavvio_automatico = W.cfg.riavvio_automatico || { minuti: 5 }; W.cfg.riavvio_automatico.attivo = t.checked; }
+    else if (t.dataset.chk && t.dataset.chk.startsWith("questo.")) { const i = +t.dataset.chk.split(".")[1]; W.cfg.dispositivi.forEach((d, j) => { if (j === i) d.questo = t.checked; else if (t.checked) delete d.questo; }); draw(); }
+  });
+
+  async function runTest(id, i) {
+    const c = W.cfg, key = id === "adguard" ? "adguard" + i : id === "calendario" ? "cal" + i : id === "rss" ? "rss" + i : id;
+    let body = { servizio: id, impostazioni: {}, segreti: {} };
+    if (id === "truenas") body = { servizio: id, impostazioni: c.truenas, segreti: { truenas_chiave_api: W.sec.truenas_chiave_api || "" } };
+    else if (id === "uptime_kuma" || id === "scrutiny") body.impostazioni = c[id];
+    else if (id === "paperless") body = { servizio: id, impostazioni: c.paperless, segreti: { paperless_token: W.sec.paperless_token || "" } };
+    else if (id === "hetzner") body.segreti = { hetzner_token: W.sec.hetzner_token || "" };
+    else if (id === "adguard") { const a = c.adguard[i]; body.impostazioni = { ...a, utente: W.sec[a.utente_segreto] || "", password: W.sec[a.password_segreta] || "" }; }
+    else if (id === "calendario") body.impostazioni = { url: W.cals[i].url, indice: W.cals[i].presente ? W.cals[i].oi : null };
+    else if (id === "rss") body.impostazioni = c.rss[i];
+    body.lingua = LANG;
+    W.res[key] = { busy: true, msg: Tx("prova in corso…", "testing…") }; draw();
+    try { const r = await post("/api/prova", body); const j = await r.json(); W.res[key] = { ok: j.ok, msg: j.ok ? j.msg : (j.msg || "errore") }; }
+    catch (err) { W.res[key] = { ok: false, msg: Tx("nessuna risposta", "no response") }; }
+    if (id === "calendario" && i === 0) W.res.calendario = W.res[key];
+    if (id === "adguard" && i === 0) W.res.adguard = W.res[key];
+    if (id === "rss" && i === 0) W.res.rss = W.res[key];
+    if (window.SETUP_OPEN) draw();
+  }
+
+  function validate() {
+    const p1 = W.sec.password_pagina || "", p2 = (document.getElementById("pw2") || {}).value;
+    if (W.step === 0 && p1 && p2 !== undefined && p1 !== p2) return Tx("Le due password non sono uguali.", "The two passwords don't match.");
+    return "";
+  }
+
+  async function save() {
+    const c = clone(W.cfg);
+    c.lingua = LANG;
+    if (!W.on.calendario) { delete c.calendario; }
+    const segreti = { ...W.sec };
+    // AdGuard: chiavi dei segreti uniche / unique secret keys
+    (c.adguard || []).forEach((a, i) => { a.utente_segreto = a.utente_segreto || `adguard_${i + 1}_utente`; a.password_segreta = a.password_segreta || `adguard_${i + 1}_password`; });
+    if (!W.on.hetzner) segreti.hetzner_token = null;
+    (c.rss || []).splice(0, c.rss ? c.rss.length : 0, ...(c.rss || []).filter(f => f.url));
+    (c.app || []).forEach(g => { g.app = (g.app || []).filter(a => a.nome || a.url); g.app.forEach(a => Object.keys(a).forEach(k => { if (a[k] === "") delete a[k]; })); });
+    c.dispositivi = (c.dispositivi || []).filter(d => d.nome || d.ip);
+    c.dispositivi.forEach((d, i) => { d.id = d.id || "d" + (i + 1) + Date.now().toString(36).slice(-3); Object.keys(d).forEach(k => { if (d[k] === "") delete d[k]; }); });
+    const body = { impostazioni: c, segreti, calendari: W.on.calendario ? W.cals.map(k => ({ nome: k.nome, colore: k.colore, url: k.url, indice: k.presente ? k.oi : null })) : [] };
+    const btn = document.querySelector("[data-save]"); btn.textContent = Tx("Salvataggio…", "Saving…"); btn.disabled = true;
+    try {
+      const r = await post("/api/config", body);
+      if (!r.ok) throw new Error((await r.json()).errore || "errore");
+      document.querySelector(".sbodyw").innerHTML = `<div class="sdone"><div class="sv-v"><i>✓</i>${Tx("Salvato. Hommet si sta riavviando…", "Saved. Hommet is restarting…")}</div></div>`;
+      for (let k = 0; k < 30; k++) {
+        await new Promise(r2 => setTimeout(r2, 1000));
+        try { const t = await fetch("/api/dati", { cache: "no-store" }); if (t.status === 200 || t.status === 401) { location.reload(); return; } } catch (err) {}
+      }
+      location.reload();
+    } catch (err) { btn.disabled = false; btn.textContent = Tx("Riprova", "Try again"); const s = document.getElementById("serr"); if (s) s.textContent = err.message; }
+  }
+
+  document.addEventListener("click", async ev => {
+    if (!window.SETUP_OPEN) return;
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.lang) { setLang(b.dataset.lang); draw(); return; }
+    if (b.dataset.tog) { toggle(b.dataset.tog); draw(); return; }
+    if (b.dataset.test) { runTest(b.dataset.test, +(b.dataset.i || 0)); return; }
+    if (b.dataset.add) {
+      const a = b.dataset.add, c = W.cfg;
+      if (a === "adguard") { const n = c.adguard.length + 1; c.adguard.push({ nome: "AdGuard " + n, url: "http://", utente_segreto: `adguard_${n}_utente`, password_segreta: `adguard_${n}_password` }); }
+      else if (a === "cal") W.cals.push({ nome: "", colore: "#F07A62", url: "", presente: false });
+      else if (a === "rss") c.rss.push({ nome: "", url: "" });
+      else if (a === "group") c.app.push({ gruppo: Tx("Nuovo gruppo", "New group"), app: [{ nome: "", url: "http://", icona: "" }] });
+      else if (a === "dev") c.dispositivi.push({ nome: "", ip: "" });
+      else if (a.startsWith("app.")) c.app[+a.split(".")[1]].app.push({ nome: "", url: "http://", icona: "" });
+      draw(); return;
+    }
+    if (b.dataset.del) {
+      if (b.dataset.del.startsWith("cal.")) W.cals.splice(+b.dataset.del.split(".")[1], 1);
+      else { const [o, k] = getParent(W.cfg, b.dataset.del); o.splice(+k, 1); }
+      draw(); return;
+    }
+    if (b.dataset.step !== undefined) { const err = validate(); if (err) return alertErr(err); W.step = +b.dataset.step; draw(); scrollTo(0, 0); return; }
+    if (b.hasAttribute("data-next")) { const err = validate(); if (err) return alertErr(err); W.step++; draw(); scrollTo(0, 0); return; }
+    if (b.hasAttribute("data-prev")) { W.step--; draw(); scrollTo(0, 0); return; }
+    if (b.hasAttribute("data-close")) { window.SETUP_OPEN = false; W = null; if (typeof render === "function" && D) render(); return; }
+    if (b.hasAttribute("data-save")) { const err = validate(); if (err) return alertErr(err); save(); }
+  });
+  function alertErr(msg) { const h = document.querySelector(".sform .hint, .sfoot .t2"); if (h) { h.textContent = msg; h.classList.add("ko"); } }
+
+  window.openSetup = async function (first) {
+    window.SETUP_OPEN = true;
+    try {
+      const r = await fetch("/api/config", { cache: "no-store" });
+      if (r.status === 401) { window.SETUP_OPEN = false; return showLogin(); }
+      const j = await r.json();
+      const cfg = clone(j.impostazioni);
+      W = { first: first || j.primo_avvio, step: 0, cfg, sec: {}, present: j.segreti || {}, res: {},
+        cals: (j.calendari || []).map((k, i) => ({ ...k, url: "", oi: i })),
+        on: { calendario: (j.calendari || []).length > 0, hetzner: !!(j.segreti || {}).hetzner_token } };
+      if (!cfg.app) cfg.app = [];
+      if (!cfg.dispositivi) cfg.dispositivi = [{ nome: "Server", ip: "127.0.0.1", questo: true, descr: "Hommet" }];
+      draw();
+    } catch (err) { window.SETUP_OPEN = false; }
+  };
+})();

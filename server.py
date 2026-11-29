@@ -15,6 +15,7 @@ import re
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -51,6 +52,17 @@ def load_json(path, default):
 
 CFG = load_json(os.path.join(CFG_DIR, "impostazioni.json"), {})
 SEC = load_json(os.path.join(CFG_DIR, "segreti.json"), {})
+
+
+LANG = "en" if str(CFG.get("lingua", "it")).lower().startswith("en") else "it"
+
+
+_TL = threading.local()  # lingua della singola richiesta (es. pulsante "Prova" al primo avvio)
+
+
+def L(it, en):
+    """Testo nella lingua scelta / text in the chosen language."""
+    return en if getattr(_TL, "lang", LANG) == "en" else it
 
 
 def secret(key):
@@ -106,7 +118,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None):
-    h = {"User-Agent": "Hommet/0.1", "Accept": "*/*"}
+    h = {"User-Agent": "Hommet/0.2", "Accept": "*/*"}
     if headers:
         h.update(headers)
     if auth:
@@ -120,15 +132,16 @@ def http_get(url, headers=None, timeout=8, as_json=True, auth=None):
 def short_err(e):
     if isinstance(e, urllib.error.HTTPError):
         if e.code in (401, 403):
-            return f"accesso negato ({e.code}): controlla la chiave o la password"
-        return f"errore HTTP {e.code}"
+            return L(f"accesso negato ({e.code}): controlla la chiave o la password",
+                     f"access denied ({e.code}): check the key or password")
+        return L(f"errore HTTP {e.code}", f"HTTP error {e.code}")
     if isinstance(e, urllib.error.URLError):
         r = getattr(e, "reason", e)
         if isinstance(r, socket.timeout) or "timed out" in str(r):
-            return "non risponde (timeout)"
-        return f"non raggiungibile ({r})"
+            return L("non risponde (timeout)", "not responding (timeout)")
+        return L(f"non raggiungibile ({r})", f"unreachable ({r})")
     if isinstance(e, (socket.timeout, TimeoutError)):
-        return "non risponde (timeout)"
+        return L("non risponde (timeout)", "not responding (timeout)")
     return str(e)[:160]
 
 
@@ -143,7 +156,8 @@ P.setdefault("giu_da", {})      # monitor -> ts
 P.setdefault("backup_visti", {})  # id attività -> ts fine
 P.setdefault("backup_storia", {})  # id attività -> [{"t", "ok"}]
 for _e in P["eventi"]:
-    _e["testo"] = _e["testo"].replace("Backup Backup ", "Backup ")
+    if "testo" in _e:
+        _e["testo"] = _e["testo"].replace("Backup Backup ", "Backup ")
 _dirty = False
 
 
@@ -161,17 +175,18 @@ def set_source(name, data=None, err=None):
 def _dedupe_events():
     seen, out = set(), []
     for e in sorted(P["eventi"], key=lambda e: -e["t"]):
-        k = (e["testo"], round(e["t"] / 60))
+        k = (e.get("k"), e.get("n"), e.get("testo"), round(e["t"] / 60))
         if k not in seen:
             seen.add(k)
             out.append(e)
     P["eventi"] = out[:40]
 
 
-def add_event(testo, tipo="info", t=None):
+def add_event(k, n, tipo="info", t=None):
+    """Evento con chiave + nome: la pagina lo scrive nella lingua scelta."""
     global _dirty
     with LOCK:
-        P["eventi"].insert(0, {"t": t or time.time(), "testo": testo, "tipo": tipo})
+        P["eventi"].insert(0, {"t": t or time.time(), "k": k, "n": n, "tipo": tipo})
         _dedupe_events()
         _dirty = True
 
@@ -247,10 +262,10 @@ def collect_kuma():
                     if t:
                         since = t.replace(tzinfo=timezone.utc).timestamp()
                 P["giu_da"][name] = since
-                P["eventi"].insert(0, {"t": since, "testo": f"{name} non risponde", "tipo": "errore"})
+                P["eventi"].insert(0, {"t": since, "k": "down", "n": name, "tipo": "errore"})
             elif status == 1 and prev == 0:
                 P["giu_da"].pop(name, None)
-                P["eventi"].insert(0, {"t": now, "testo": f"{name} di nuovo online", "tipo": "ok"})
+                P["eventi"].insert(0, {"t": now, "k": "up", "n": name, "tipo": "ok"})
             if status is not None:
                 P["ultimo"][name] = status
             # tieni 48 ore di storia
@@ -299,7 +314,7 @@ def collect_adguard():
         except Exception as e:
             out.append({"nome": inst["nome"], "ok": False, "err": short_err(e)})
     if out and not any(i["ok"] for i in out):
-        set_source("adguard", {"istanze": out}, err="nessun AdGuard raggiungibile")
+        set_source("adguard", {"istanze": out}, err=L("nessun AdGuard raggiungibile", "no AdGuard reachable"))
     else:
         set_source("adguard", {"istanze": out})
 
@@ -342,7 +357,7 @@ class TrueNASWS:
         if b" 101 " not in head.split(b"\r\n", 1)[0]:
             raise TrueNASError("websocket rifiutato: " + head.split(b"\r\n", 1)[0].decode(errors="replace"))
         if self.call("auth.login_with_api_key", [self.key]) is not True:
-            raise TrueNASError("chiave API di TrueNAS rifiutata")
+            raise TrueNASError(L("chiave API di TrueNAS rifiutata", "TrueNAS API key rejected"))
         return self
 
     def __exit__(self, *a):
@@ -411,32 +426,33 @@ class TrueNASWS:
 def tn_key():
     key = secret("truenas_chiave_api")
     if not key:
-        raise RuntimeError("manca la chiave API di TrueNAS in segreti.json")
+        raise RuntimeError(L("manca la chiave API di TrueNAS", "TrueNAS API key missing"))
     return key
 
 
-_ALERT_IT = [  # (classe TrueNAS o testo inglese, traduzione)
-    (r"HasUpdate|system update is available", "Aggiornamento di TrueNAS disponibile"),
-    (r"AppUpdate|ChartReleaseUpdate|update is available for .*app|Update available for", "Aggiornamento disponibile per un'app"),
-    (r"ScrubPaused", "Controllo dei dischi (scrub) in pausa"),
-    (r"ScrubStarted|scrub of pool .* started", "Controllo dei dischi (scrub) in corso"),
-    (r"ZpoolCapacity|is over \d+% full|capacity", "Il pool si sta riempiendo"),
-    (r"CloudSyncTaskFailed|Cloud Sync task .* failed", "Un backup in cloud non è riuscito"),
-    (r"VolumeStatus|is DEGRADED|pool .* state is", "Il pool ha un problema"),
-    (r"SMART|smartd", "Un disco segnala un problema (SMART)"),
-    (r"NTPHealthCheck|NTP", "Orologio del NAS non sincronizzato"),
-    (r"SSL|certificate", "Certificato in scadenza"),
+_ALERTS = [  # (classe TrueNAS o testo inglese, italiano, english short), "update" = solo avviso
+    (r"HasUpdate|system update is available", "Aggiornamento di TrueNAS disponibile", "TrueNAS update available", True),
+    (r"AppUpdate|ChartReleaseUpdate|update is available for .*app|Update available for", "Aggiornamento disponibile per un'app", "App update available", True),
+    (r"ScrubPaused", "Controllo dei dischi (scrub) in pausa", "Disk scrub paused", False),
+    (r"ScrubStarted|scrub of pool .* started", "Controllo dei dischi (scrub) in corso", "Disk scrub running", False),
+    (r"ZpoolCapacity|is over \d+% full|capacity", "Il pool si sta riempiendo", "Pool is filling up", False),
+    (r"CloudSyncTaskFailed|Cloud Sync task .* failed", "Un backup in cloud non è riuscito", "A cloud backup failed", False),
+    (r"VolumeStatus|is DEGRADED|pool .* state is", "Il pool ha un problema", "Pool has a problem", False),
+    (r"SMART|smartd", "Un disco segnala un problema (SMART)", "A disk reports a problem (SMART)", False),
+    (r"NTPHealthCheck|NTP", "Orologio del NAS non sincronizzato", "NAS clock not in sync", False),
+    (r"SSL|certificate", "Certificato in scadenza", "Certificate expiring", False),
 ]
 
 
 def tn_alert(a):
-    """Allarme TrueNAS tradotto in italiano; lieve = solo informativo (es. aggiornamenti)."""
+    """Allarme TrueNAS in parole semplici; lieve = solo informativo (es. aggiornamenti)."""
     orig = (a.get("formatted") or a.get("text") or "")[:200]
     key = f"{a.get('klass', '')} {orig}"
-    testo = next((it for rx, it in _ALERT_IT if re.search(rx, key, re.I)), orig)
+    hit = next((x for x in _ALERTS if re.search(x[0], key, re.I)), None)
+    testo = L(hit[1], hit[2]) if hit else orig
     lvl = (a.get("level") or "").upper()
-    lieve = lvl in ("INFO", "NOTICE") or "Aggiornamento" in testo
-    return {"livello": lvl, "testo": testo, "originale": orig, "lieve": lieve}
+    lieve = lvl in ("INFO", "NOTICE") or bool(hit and hit[3])
+    return {"livello": lvl, "testo": testo, "originale": orig, "lieve": lieve, "aggiornamento": bool(hit and hit[3])}
 
 
 def collect_truenas():
@@ -463,7 +479,7 @@ def collect_truenas():
                 apps = {}
         api = "websocket"
     except TrueNASError as e:
-        if "rifiutata" in str(e):
+        if "rifiutata" in str(e) or "rejected" in str(e):
             raise
         log(f"[truenas] websocket non disponibile ({e}), uso l'API REST")
         h = {"Authorization": f"Bearer {key}"}
@@ -518,11 +534,10 @@ def collect_truenas():
                     if time.time() - fin < 36 * 3600:  # al primo avvio solo quelli recenti
                         ok = state == "SUCCESS"
                         P["eventi"].append({"t": fin, "tipo": "ok" if ok else "errore",
-                                            "testo": (lambda n: n if n.lower().startswith("backup") else "Backup " + n)(t.get('description') or tid) + " "
-                                                     + ("completato" if ok else "non riuscito")})
+                                            "k": "bak_ok" if ok else "bak_ko", "n": t.get("description") or tid})
                         _dirty = True
             out.append({
-                "nome": t.get("description") or f"Attività {tid}",
+                "nome": t.get("description") or L(f"Attività {tid}", f"Task {tid}"),
                 "storia": list(P["backup_storia"].get(tid, [])),
                 "attiva": t.get("enabled", True),
                 "stato": state,
@@ -569,7 +584,7 @@ def collect_paperless():
     url = c.get("url", "").rstrip("/")
     tok = secret("paperless_token")
     if not tok:
-        raise RuntimeError("manca il token di Paperless in segreti.json")
+        raise RuntimeError(L("manca il token di Paperless", "Paperless token missing"))
     h = {"Authorization": f"Token {tok}", "Accept": "application/json"}
     if time.time() - _TAGS["at"] > 3600:
         tags = http_get(f"{url}/api/tags/?page_size=500", headers=h)
@@ -776,7 +791,7 @@ def collect_calendar():
     cals = SEC.get("calendari_ical") or []
     cals = [c for c in cals if c.get("url") and not c["url"].startswith("INSERISCI")]
     if not cals:
-        raise RuntimeError("nessun calendario: inserisci il link iCal segreto in segreti.json")
+        raise RuntimeError(L("nessun calendario: inserisci il link iCal segreto", "no calendar: add your secret iCal link"))
     days = CFG.get("calendario", {}).get("giorni", 10)
     now = now_rome()
     win_start, win_end = now - timedelta(hours=1), now + timedelta(days=days)
@@ -897,7 +912,7 @@ def collect_hetzner():
     r = http_get(CFG.get("hetzner", {}).get("api", "https://api.hetzner.com/v1").rstrip("/") + "/storage_boxes", headers={"Authorization": f"Bearer {tok}"}, timeout=12)
     boxes = r.get("storage_boxes") or []
     if not boxes:
-        raise RuntimeError("nessuno Storage Box trovato con questo token")
+        raise RuntimeError(L("nessuno Storage Box trovato con questo token", "no Storage Box found with this token"))
     want = CFG.get("hetzner", {}).get("nome")
     b = next((x for x in boxes if want and x.get("name") == want), boxes[0])
     st = b.get("stats") or {}
@@ -989,7 +1004,7 @@ def wake(dev_id):
         except OSError:
             pass
     s.close()
-    add_event(f"Accensione {d['nome']} inviata", "info")
+    add_event("wake", d["nome"], "info")
     save_state()
 
 
@@ -1028,10 +1043,10 @@ def restart_app(name, auto=False):
     with LOCK:
         P["riavvii"][name] = time.time()
         _dirty = True
-    testo = f"{a['nome']} riavviato" + (" in automatico" if auto else "")
-    add_event(testo, "info")
+    add_event("restart_auto" if auto else "restart", a["nome"], "info")
     save_state()
-    telegram(f"🔄 Hommet: {testo} perché non rispondeva." if auto else f"🔄 Hommet: {testo} dalla homescreen.")
+    telegram(L(f"🔄 Hommet: {a['nome']} riavviato" + (" in automatico perché non rispondeva." if auto else " dalla homescreen."),
+               f"🔄 Hommet: {a['nome']} restarted" + (" automatically because it was not responding." if auto else " from the homescreen.")))
     threading.Timer(60, lambda: _wake.get("kuma") and _wake["kuma"].set()).start()
 
 
@@ -1057,8 +1072,9 @@ def auto_restart_check():
                 except Exception as e:
                     with LOCK:
                         P["riavvii"][a["truenas"]] = time.time()
-                    add_event(f"Riavvio automatico di {a['nome']} non riuscito", "errore")
-                    telegram(f"⚠️ Hommet: non sono riuscito a riavviare {a['nome']} ({short_err(e)}).")
+                    add_event("restart_fail", a["nome"], "errore")
+                    telegram(L(f"⚠️ Hommet: non sono riuscito a riavviare {a['nome']} ({short_err(e)}).",
+                               f"⚠️ Hommet: could not restart {a['nome']} ({short_err(e)})."))
 
 
 def collect_kuma_and_restart():
@@ -1127,9 +1143,32 @@ def build_payload():
                     "minuti": CFG.get("riavvio_automatico", {}).get("minuti", 5)},
         "riavvii": dict(P["riavvii"]),
         "attivi": active_widgets(),
+        "primo_avvio": first_run(),
+        "lingua": CFG.get("lingua"),  # None al primo avvio: la pagina usa la lingua del browser
+        "link_truenas": _link("truenas", "truenas"),
+        "link_uptime": _link("uptime_kuma", "uptime"),
+        "link_adguard": _link("adguard", "adguard"),
+        "link_paperless": _link("paperless", "paperless"),
         "link_calendario": CFG.get("calendario", {}).get("link"),
         "titolo_rss": CFG.get("rss_titolo"),
     }
+
+
+def _link(section, app_name):
+    """Indirizzo da aprire cliccando un widget: "link" nelle impostazioni, poi l'app con quel nome, poi l'url."""
+    c = CFG.get(section)
+    if isinstance(c, list):
+        c = c[0] if c else {}
+    c = c or {}
+    if c.get("link") or c.get("url_pubblico"):
+        return c.get("link") or c.get("url_pubblico")
+    n = re.sub(r"[^a-z0-9]", "", app_name.lower())
+    for g in CFG.get("app", []):
+        for a in g.get("app", []):
+            if re.sub(r"[^a-z0-9]", "", str(a.get("nome", "")).lower()).startswith(n) and a.get("url"):
+                return a["url"]
+    u = c.get("url") or ""
+    return None if re.search(r"//(127\.|localhost)", u) else (u or None)
 
 
 def active_widgets():
@@ -1145,6 +1184,7 @@ def active_widgets():
         "cal": bool(cal),
         "doc": bool(CFG.get("paperless", {}).get("url")),
         "rss": bool(CFG.get("rss")),
+        "scr": bool(CFG.get("scrutiny", {}).get("url")),  # non è un widget: serve al riquadro NAS
     }
     return [k for k, v in on.items() if v]
 
@@ -1152,6 +1192,123 @@ def active_widgets():
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8", ".ttf": "font/ttf", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
         ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json"}
+
+
+# ------------------------------------------------------- configurazione web
+CFG_FILE = os.path.join(CFG_DIR, "impostazioni.json")
+SEC_FILE = os.path.join(CFG_DIR, "segreti.json")
+SECRET_KEYS = ["password_pagina", "truenas_chiave_api", "paperless_token", "hetzner_token",
+               "telegram_token", "telegram_chat_id"]
+
+
+def first_run():
+    return not os.path.exists(CFG_FILE)
+
+
+def config_view():
+    """Impostazioni per la pagina di configurazione: i segreti NON vengono mai inviati, solo se ci sono."""
+    keys = set(SECRET_KEYS)
+    for a in CFG.get("adguard", []):
+        keys.update([a.get("utente_segreto", ""), a.get("password_segreta", "")])
+    keys.discard("")
+    present = {k: bool(secret(k)) for k in keys}
+    cals = [{"nome": c.get("nome", ""), "colore": c.get("colore", "#5B8CFF"),
+             "presente": bool(c.get("url")) and not str(c.get("url")).startswith("INSERISCI")}
+            for c in (SEC.get("calendari_ical") or [])]
+    return {"impostazioni": CFG, "segreti": present, "calendari": cals,
+            "primo_avvio": first_run(), "lingua": CFG.get("lingua")}
+
+
+def _write_json(path, data, private=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    if private:
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def save_config(body):
+    """Salva impostazioni e segreti. Un segreto vuoto = tieni quello di prima; null = cancellalo."""
+    new_cfg = body.get("impostazioni")
+    if not isinstance(new_cfg, dict):
+        raise ValueError(L("impostazioni non valide", "invalid settings"))
+    sec = dict(SEC)
+    for k, v in (body.get("segreti") or {}).items():
+        if not isinstance(k, str) or len(k) > 80:
+            continue
+        if v is None:
+            sec.pop(k, None)
+        elif isinstance(v, str) and v != "":
+            sec[k] = v
+    if "calendari" in body:  # [{nome, colore, url}] url vuoto = tieni quello con lo stesso indice
+        old = SEC.get("calendari_ical") or []
+        cals = []
+        for i, c in enumerate(body.get("calendari") or []):
+            oi = c.get("indice") if isinstance(c.get("indice"), int) else i  # posizione nel file di prima
+            url = (c.get("url") or "").strip() or (old[oi].get("url") if 0 <= oi < len(old) else "")
+            if url:
+                cals.append({"nome": str(c.get("nome") or "")[:60], "colore": str(c.get("colore") or "#5B8CFF")[:20], "url": url})
+        sec["calendari_ical"] = cals
+    _write_json(SEC_FILE, sec, private=True)
+    _write_json(CFG_FILE, new_cfg)
+    log(L("impostazioni salvate dalla pagina: riavvio", "settings saved from the page: restarting"))
+    save_state(force=True)
+
+    def _restart():
+        time.sleep(0.8)
+        os.execv(sys.executable, [sys.executable, "-u"] + sys.argv)
+    threading.Thread(target=_restart, daemon=True).start()
+
+
+def test_service(kind, c, sec):
+    """Pulsante "Prova": controlla indirizzo e chiave senza salvare niente."""
+    gs = lambda k: (sec or {}).get(k) or secret(k)
+    url = str(c.get("url") or "").rstrip("/")
+    if kind == "truenas":
+        with TrueNASWS(url, gs("truenas_chiave_api") or "") as tn:
+            info = tn.call("system.info")
+            pools = tn.call("pool.query")
+        return L(f"collegato · {info.get('hostname', 'TrueNAS')}, {len(pools)} pool",
+                 f"connected · {info.get('hostname', 'TrueNAS')}, {len(pools)} pool(s)")
+    if kind == "uptime_kuma":
+        page = http_get(f"{url}/api/status-page/{c.get('pagina') or 'home'}")
+        n = sum(len(g.get("monitorList", [])) for g in page.get("publicGroupList", []))
+        return L(f"collegato · {n} monitor", f"connected · {n} monitors")
+    if kind == "adguard":
+        st = http_get(f"{url}/control/stats", auth=(c.get("utente") or gs(c.get("utente_segreto", "")) or "",
+                                                    c.get("password") or gs(c.get("password_segreta", "")) or ""))
+        return L(f"collegato · {st.get('num_dns_queries', 0):,} richieste".replace(",", "."),
+                 f"connected · {st.get('num_dns_queries', 0):,} queries")
+    if kind == "scrutiny":
+        s = http_get(f"{url}/api/summary")
+        return L(f"collegato · {len((s.get('data') or {}).get('summary') or {})} dischi",
+                 f"connected · {len((s.get('data') or {}).get('summary') or {})} disks")
+    if kind == "paperless":
+        d = http_get(f"{url}/api/documents/?page_size=1", headers={"Authorization": f"Token {gs('paperless_token')}", "Accept": "application/json"})
+        return L(f"collegato · {d.get('count', 0)} documenti", f"connected · {d.get('count', 0)} documents")
+    if kind == "calendario":
+        u = c.get("url") or ""
+        if not u and isinstance(c.get("indice"), int):  # link già salvato (non viene mai mandato alla pagina)
+            old = SEC.get("calendari_ical") or []
+            u = old[c["indice"]].get("url", "") if c["indice"] < len(old) else ""
+        t = http_get(u, as_json=False, timeout=15).decode("utf-8", "replace")
+        if "BEGIN:VCALENDAR" not in t:
+            raise RuntimeError(L("non è un link iCal", "not an iCal link"))
+        return L(f"collegato · {t.count('BEGIN:VEVENT')} eventi", f"connected · {t.count('BEGIN:VEVENT')} events")
+    if kind == "rss":
+        items = parse_feed(http_get(c.get("url") or "", as_json=False, timeout=12), "")
+        return L(f"collegato · {len(items)} articoli", f"connected · {len(items)} articles")
+    if kind == "hetzner":
+        r = http_get("https://api.hetzner.com/v1/storage_boxes", headers={"Authorization": f"Bearer {gs('hetzner_token')}"}, timeout=12)
+        return L(f"collegato · {len(r.get('storage_boxes') or [])} Storage Box", f"connected · {len(r.get('storage_boxes') or [])} Storage Box(es)")
+    if kind == "ping":
+        ok = ping(c.get("ip") or "")
+        if not ok:
+            raise RuntimeError(L("non risponde al ping", "no ping reply"))
+        return L("risponde", "online")
+    raise ValueError(L("servizio sconosciuto", "unknown service"))
 
 
 # ------------------------------------------------------------ password pagina
@@ -1213,8 +1370,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
-        if path.startswith("/api/") and not is_logged_in(self):
+        if path.startswith("/api/") and not (is_logged_in(self) or first_run()):
             return self._send(401, b'{"login":true}', "application/json")
+        if path == "/api/config":
+            return self._send(200, json.dumps(config_view()).encode(), "application/json")
         if path == "/api/dati":
             return self._send(200, json.dumps(build_payload()).encode(), "application/json")
         if path == "/":
@@ -1245,9 +1404,19 @@ class Handler(BaseHTTPRequestHandler):
                                   cookie=f"hommet={session_token()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
             time.sleep(1.5)  # rallenta chi prova a indovinare
             return self._send(401, b'{"ok":false}', "application/json")
-        if not is_logged_in(self):
+        if not (is_logged_in(self) or first_run()):
             return self._send(401, b'{"login":true}', "application/json")
         try:
+            if path == "/api/config":
+                save_config(body)
+                return self._send(200, b'{"ok":true}', "application/json")
+            if path == "/api/prova":
+                _TL.lang = "en" if body.get("lingua") == "en" else "it" if body.get("lingua") == "it" else LANG
+                try:
+                    msg = test_service(str(body.get("servizio")), body.get("impostazioni") or {}, body.get("segreti") or {})
+                    return self._send(200, json.dumps({"ok": True, "msg": msg}).encode(), "application/json")
+                except Exception as e:
+                    return self._send(200, json.dumps({"ok": False, "msg": short_err(e)}).encode(), "application/json")
             if path == "/api/accendi":
                 wake(body.get("id"))
                 threading.Timer(20, lambda: _wake.get("dispositivi") and _wake["dispositivi"].set()).start()
@@ -1284,7 +1453,7 @@ def main():
     if not SEC:
         log("config/segreti.json mancante o vuoto: i servizi che richiedono chiavi non funzioneranno")
     if not CFG:
-        log("ATTENZIONE: config/impostazioni.json mancante: copia config/impostazioni.esempio.json")
+        log(L("Prima configurazione: apri la pagina nel browser", "First setup: open the page in your browser"))
     act = set(active_widgets())
     needs = {"kuma": "svc" in act, "adguard": "adg" in act, "truenas": "nas" in act, "dispositivi": "dev" in act,
              "scrutiny": bool(CFG.get("scrutiny", {}).get("url")), "paperless": "doc" in act,

@@ -6,7 +6,7 @@
 
 ![Hommet on a desktop screen](docs/screenshot.png)
 
-> ⚠️ **Early version (0.1).** The interface is currently in **Italian**; the English interface and a setup page in the browser are coming next. Configuration is done with two small JSON files (explained below).
+Available in **English** and **Italian**. Everything is set up **from the browser**: no files to edit.
 
 ## Why Hommet
 
@@ -16,6 +16,7 @@
 - **Only shows what you use**: widgets for services you haven't configured simply don't appear.
 - **Edit mode**: drag, resize and hide widgets right on the page.
 - **Restart stuck apps**: one click (or automatically) restarts a TrueNAS app that stopped responding.
+- **Setup in the browser**: a 4-step wizard with a **Test** button for every service; change anything later from the ⚙ gear.
 - **Optional page password.**
 
 ## Widgets
@@ -39,55 +40,36 @@ App icons come from the excellent [homarr-labs/dashboard-icons](https://github.c
 
 You need a machine on your home network that is always on (a Raspberry Pi is perfect) with Docker installed.
 
-**1. Download Hommet** (green **Code** button → **Download ZIP**, or `git clone`) and open the folder.
-
-**2. Create your settings** by copying the two example files:
-
 ```bash
-cp config/impostazioni.esempio.json config/impostazioni.json
-cp config/segreti.esempio.json config/segreti.json
-chmod 600 config/segreti.json
-```
-
-Edit them with your own addresses and keys (see [Configuration](#configuration)). Delete the sections of services you don't use.
-
-**3. Start it:**
-
-```bash
+git clone https://github.com/Leomet9uno/Hommet.git
+cd Hommet
 docker compose up -d --build
 ```
 
-**4. Open** `http://<your-server-ip>:8080`.
+Then open `http://<your-server-ip>:8080`. The first time, Hommet greets you with a short setup:
+
+1. **Welcome**: your name, your home's name, a page password and the language.
+2. **Services**: turn on the ones you use, fill in address and key, press **Test**.
+3. **Apps and devices**: your shortcuts (icons from [dashboardicons.com](https://dashboardicons.com)) and the devices to ping or power on.
+4. **Summary**: save, and Hommet restarts with your settings.
+
+![Setup, step 1](docs/setup-1.png)
+![Setup, step 2](docs/setup-2.png)
 
 Without Docker: `python3 server.py` (Python 3.10+) also works.
 
 ## Configuration
 
-Two files in the `config` folder:
+Everything you set in the browser is stored in the `config` folder:
 
-- **`impostazioni.json`** (settings, no secrets): your name, app groups and links, service addresses, RSS feeds, devices.
-- **`segreti.json`** (secrets, keep private): API keys, passwords, calendar links.
+- **`impostazioni.json`**: settings (no secrets).
+- **`segreti.json`**: passwords, API keys and calendar links. It is only readable by its owner, and Hommet **never sends secrets back to the browser**: saved keys show as "••••••".
 
-Keys are in Italian. The most important ones:
-
-| Key | Meaning |
-|---|---|
-| `nome`, `persona` | Name of your home (top left) and your name (greeting) |
-| `app` | Groups of app icons: `nome` (name), `url`, `icona` ([icon name](https://dashboardicons.com)), `monitor` (Uptime Kuma monitor to link), `truenas` (TrueNAS app name, enables restart) |
-| `uptime_kuma` | `url` and `pagina` (slug of a **status page** containing your monitors) |
-| `adguard` | List of AdGuard Home instances: `nome`, `url`, and the names of the secret keys holding user/password |
-| `truenas` | `url` (use `https://`) and `pool` (empty = first pool) |
-| `riavvio_automatico` | `attivo` (true/false) and `minuti`: restart a TrueNAS app after N minutes down |
-| `scrutiny`, `paperless` | `url` |
-| `calendario` | `giorni` (days ahead) and `link` (opens your calendar) |
-| `rss`, `rss_titolo` | Feeds (`nome`, `url`) and widget title |
-| `rete.broadcast` | Broadcast address for Wake-on-LAN (e.g. `192.168.1.255`) |
-| `dispositivi` | Devices: `nome`, `ip`, `mac` (enables power on), `questo: true` for the server running Hommet, `salute` (address of a health agent) |
-| `hetzner` | Optional: `nome` of your Storage Box |
+You can still edit these files by hand if you prefer (see `config/*.esempio.json` for an example), then restart Hommet.
 
 ### Where to find the keys
 
-- **Page password**: `password_pagina` in `segreti.json`, or the `HOMMET_PASSWORD` environment variable. Strongly recommended.
+- **Page password**: set it in step 1 (or use the `HOMMET_PASSWORD` environment variable). Strongly recommended.
 - **TrueNAS**: create a dedicated user with the *Read-Only Administrator* role (plus *Apps write* if you want restart), then *API Keys → Add*. Use `https://`: TrueNAS revokes keys used over plain http.
 - **Paperless-ngx**: *My profile → API auth token*.
 - **AdGuard Home**: the username and password you use to log in.
@@ -105,12 +87,13 @@ sudo cp salute.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now salute
 ```
 
-Then add `"salute": "http://<device-ip>:9101/"` to that device in `impostazioni.json`.
+Then, in ⚙ → Apps and devices, set that device's **Health agent** to `http://<device-ip>:9101/`.
 
 ## Security
 
 - Hommet is meant for your **home network** (or a VPN like Tailscale/WireGuard). Don't expose it directly to the internet.
-- Set a **page password**: without it, anyone on your network can restart apps or wake your PC.
+- Set a **page password**: without it, anyone on your network can restart apps, wake your PC or change the settings.
+- Until the first setup is saved, the setup page is open to anyone on your network: complete it right after installing.
 - `segreti.json` and the `data` folder are ignored by git: never upload them.
 - Give TrueNAS a **dedicated, limited user**, not your admin account.
 
