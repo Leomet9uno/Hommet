@@ -112,5 +112,44 @@
       "ip": "192.168.1.1",
       "description": "192.168.1.1"
     }
+  ],
+  "pihole": [
+    {
+      "name": "Pi-hole",
+      "url": "http://192.168.1.61",
+      "password_secret": "pihole_1_password"
+    }
+  ],
+  "proxmox": {
+    "url": "https://192.168.1.40:8006"
+  },
+  "home_assistant": {
+    "url": "http://192.168.1.70:8123",
+    "entities": [
+      "sensor.living_room_temperature",
+      "light.kitchen",
+      "person.alex"
+    ]
+  },
+  "custom": [
+    {
+      "id": "c1",
+      "name": "Weather station",
+      "url": "http://192.168.1.80/api/status",
+      "header": "Authorization",
+      "token_secret": "custom_c1_token",
+      "fields": [
+        {
+          "label": "Temperature",
+          "path": "data.temp",
+          "unit": "°C"
+        },
+        {
+          "label": "Humidity",
+          "path": "data.hum",
+          "unit": "%"
+        }
+      ]
+    }
   ]
 }

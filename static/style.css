@@ -558,3 +558,18 @@ h1{line-height:1.02!important;font-size:44px}
 #w-cal .evd{width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .evd{white-space:nowrap}
 html.free,html.free body{height:auto!important;overflow:auto!important}
+/* 0.4 · Proxmox, Home Assistant, widget fai da te / custom widgets */
+.pns{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px 18px;margin-bottom:8px}
+.pn .t1{margin-bottom:4px}
+.mt{display:grid;grid-template-columns:38px 1fr 40px;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:2px 0}
+.mt .hzb{margin:0}
+.mt b{font-family:GM;font-weight:500;text-align:right;color:var(--soft)}
+.mt b.hw{color:#E3B45C}.mt b.hk{color:#F07A62}
+.gt{font-family:GM;font-size:10px;letter-spacing:.04em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 4px;margin-right:7px;vertical-align:1px}
+.hv{font-family:GM;font-weight:500;font-size:15px;white-space:nowrap}
+.hv small{font-size:11px;color:var(--muted);font-weight:400}
+.cv{margin-top:10px}
+.cv .dv{padding:9px 4px}
+.cfr{display:grid;grid-template-columns:1fr 1.2fr .5fr auto;gap:8px;align-items:end}
+@media (max-width:899px){.cfr{grid-template-columns:1fr 1fr}}
+@media (min-width:900px){.svc-c.wide{grid-column:span 2}}

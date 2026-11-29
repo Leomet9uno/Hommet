@@ -77,6 +77,7 @@ function findMonitor(name) {
   const n = norm(name);
   return monitors().find(m => norm(m.nome).includes(n)) || null;
 }
+function blockers() { return [...((src("adguard").data || {}).istanze || []), ...((src("pihole").data || {}).istanze || [])]; }
 function allApps() { return (D.app || []).flatMap(g => g.app); }
 function downList() {
   return monitors().filter(m => m.stato === 0).map(m => {
@@ -126,7 +127,7 @@ function renderHero() {
   const nAll = tn ? tn.allarmi.length : 0;
   const bak = ((src("backup").data || {}).attivita || []).filter(a => a.attiva);
   const bakKo = bak.filter(a => a.stato === "FAILED" || a.stato === "ABORTED");
-  const adg = ((src("adguard").data || {}).istanze || []).filter(i => !i.ok);
+  const adg = blockers().filter(i => !i.ok);
   let msg, cta = "";
   const b = x => `<b>${esc(x)}</b>`;
   if (down.length === 1) {
@@ -141,7 +142,9 @@ function renderHero() {
     msg = isActive("svc") ? T("La casa sta bene: tutti i servizi rispondono.", "All good at home: every service is responding.") : T("Benvenuto nella tua casa.", "Welcome home.");
   }
   const extra = [];
-  if (adg.length) extra.push(T(`AdGuard ${and(adg.map(i => esc(i.nome)))} non risponde.`, `AdGuard ${and(adg.map(i => esc(i.nome)))} is not responding.`));
+  const bn = i => /adguard|pi-?hole/i.test(i.nome) ? i.nome : `${i.tipo || "AdGuard"} ${i.nome}`;
+  if (adg.length) extra.push(adg.length > 1 ? T(`${and(adg.map(i => esc(bn(i))))} non rispondono.`, `${and(adg.map(i => esc(bn(i))))} are not responding.`)
+    : T(`${esc(bn(adg[0]))} non risponde.`, `${esc(bn(adg[0]))} is not responding.`));
   if (bakKo.length) extra.push(T(`Un backup non è riuscito: ${b(bakKo[0].nome)}.`, `A backup failed: ${b(bakKo[0].nome)}.`));
   const lc = x => x.charAt(0).toLowerCase() + x.slice(1);
   const gravi = tn ? tn.allarmi.filter(a => !a.lieve) : [];
@@ -168,7 +171,7 @@ function renderRings() {
   const mons = monitors(), down = downList();
   const on = mons.filter(m => m.stato === 1 || m.stato === 3).length;
   const bak = ((src("backup").data || {}).attivita || []).filter(a => a.attiva);
-  const adg = (src("adguard").data || {}).istanze || [];
+  const adg = blockers();
   const adgOk = adg.filter(i => i.ok).length;
   const rows = [], NA = T("dati non disponibili", "no data yet");
   const S = T("Servizi", "Services"), B = "Backup", A = T("Blocco pubblicità", "Ad blocking");
@@ -222,8 +225,12 @@ function renderApps() {
 }
 
 function renderAdguard() {
-  const s = src("adguard"), d = s.data, title = T("Pubblicità bloccate · 24 ore", "Ads blocked · 24 hours");
-  if (!d) return card("w-adg", title, '<span class="t2">AdGuard</span>', errBox(s, "AdGuard"), "adg");
+  const sa = src("adguard"), sp = src("pihole"), title = T("Pubblicità bloccate · 24 ore", "Ads blocked · 24 hours");
+  const all = blockers();
+  const kinds = [...new Set([...(sa.err || all.some(i => !i.tipo) ? ["AdGuard"] : []), ...(sp.err || all.some(i => i.tipo === "Pi-hole") ? ["Pi-hole"] : [])])].join(" · ") || "AdGuard";
+  const s = sa.data ? sa : sp.data ? sp : (sa.err ? sa : sp);
+  if (!all.length) return card("w-adg", title, `<span class="t2">${kinds}</span>`, errBox(s, kinds), "adg");
+  const d = { istanze: all };
   const ok = d.istanze.filter(i => i.ok), ko = d.istanze.filter(i => !i.ok);
   const sum = k => ok.reduce((a, i) => a + (i[k] || 0), 0);
   const req = sum("richieste"), blk = sum("bloccate");
@@ -241,7 +248,7 @@ function renderAdguard() {
     labels.push(back <= 0 ? T("ora", "now") : pad(new Date(now - back * 3600e3).getHours()));
   }
   labels[6] = T("ora", "now");
-  const right = ko.length ? `<span class="chip coral">${ko.map(i => esc(i.nome)).join(", ")} ${T("giù", "down")}</span>` : '<span class="t2">AdGuard</span>';
+  const right = ko.length ? `<span class="chip coral">${ko.map(i => esc(i.nome)).join(", ")} ${T("giù", "down")}</span>` : `<span class="t2">${kinds}</span>`;
   const pct = req ? dec(blk / req * 100, 0) : "0";
   const tops = {};
   ok.forEach(i => (i.top_bloccati || []).forEach(([k, v]) => { tops[k] = (tops[k] || 0) + v; }));
@@ -249,7 +256,7 @@ function renderAdguard() {
   const topHtml = top.length ? `<div class="adtopl"><div class="t2">${T("Più bloccati", "Top blocked")}</div>${top.map(([k, v]) => `<div><span title="${esc(k)}">${esc(k.replace(/^www\./, ""))}</span><b>${num(v)}</b></div>`).join("")}</div>` : "";
   return card("w-adg", title, right,
     `<div class="adtop"><div class="huge serif">${num(blk)}</div>${topHtml}<div class="t2">${T(`su ${num(req)} richieste<br>della casa`, `of ${num(req)} queries<br>at home`)} · <b>${pct}%</b></div></div>
-     <div class="bars">${bars}</div><div class="axis mono">${labels.map(l => `<span>${l}</span>`).join("")}</div>${s.err ? errBox(s, "AdGuard") : ""}`, "adg");
+     <div class="bars">${bars}</div><div class="axis mono">${labels.map(l => `<span>${l}</span>`).join("")}</div>${sa.data && sa.err ? errBox(sa, "AdGuard") : ""}${sp.data && sp.err ? errBox(sp, "Pi-hole") : ""}`, "adg");
 }
 
 function renderServices() {
@@ -438,19 +445,94 @@ function renderRss() {
   return card("w-rss", title, `<span class="t2">${esc(d.fonti.join(", "))}</span>`, `<div class="arts">${items}</div>`, "rss");
 }
 
+
+const pct = (a, b) => (a != null && b ? Math.round(100 * a / b) : null);
+function meter(label, p) {
+  if (p == null) return "";
+  const c = p >= 90 ? "hk" : p >= 75 ? "hw" : "";
+  return `<div class="mt"><span>${label}</span><span class="hzb"><i class="${c}" style="width:${Math.max(p, 1)}%"></i></span><b class="${c}">${p}%</b></div>`;
+}
+
+function renderProxmox() {
+  const s = src("proxmox"), d = s.data, title = "Proxmox";
+  if (!d) return card("w-pve", title, "", errBox(s, "Proxmox"), "pve");
+  const on = d.guest.filter(g => g.acceso).length, offN = d.nodi.filter(n => !n.online);
+  const right = offN.length ? `<span class="chip coral">${esc(offN.map(n => n.nome).join(", "))} ${T("spento", "offline")}</span>`
+    : `<span class="chip sage">${T(`${on} su ${d.guest.length} accese`, `${on} of ${d.guest.length} running`)}</span>`;
+  const nodes = d.nodi.map(n => `<div class="pn"><div class="t1">${esc(n.nome)}${n.online ? "" : ` <span class="off">${T("spento", "offline")}</span>`}</div>
+    ${n.online ? meter("CPU", n.cpu != null ? Math.round(n.cpu * 100) : null) + meter("RAM", pct(n.ram, n.ram_tot)) + meter(T("Disco", "Disk"), pct(n.disco, n.disco_tot)) : ""}</div>`).join("");
+  const guests = d.guest.map(g => `<div class="dv"><div><div class="t1"><span class="gt">${g.tipo}</span>${esc(g.nome)}</div><div class="t2 hl">${g.acceso
+    ? `CPU ${g.cpu != null ? Math.round(g.cpu * 100) : "–"}% · RAM ${pct(g.ram, g.ram_tot) ?? "–"}%${g.acceso_da ? " · " + uptime(g.acceso_da) : ""}`
+    : `#${g.id}${d.nodi.length > 1 ? " · " + esc(g.nodo) : ""}`}</div></div>${g.acceso ? '<span class="on">on</span>' : `<span class="off">${T("spenta", "off")}</span>`}</div>`).join("");
+  return card("w-pve", title, right, `<div class="pns">${nodes}</div><div class="fit">${guests || `<div class="empty">${T("Nessuna VM o container.", "No VMs or containers.")}</div>`}</div>${s.err ? errBox(s, "Proxmox") : ""}`, "pve");
+}
+
+function haState(x) {
+  if (x.manca) return `<span class="off">${T("non trovata", "not found")}</span>`;
+  const v = x.stato;
+  const words = { on: T("acceso", "on"), off: T("spento", "off"), home: T("a casa", "home"), not_home: T("fuori", "away"),
+    open: T("aperto", "open"), closed: T("chiuso", "closed"), locked: T("chiuso a chiave", "locked"), unlocked: T("aperto", "unlocked"),
+    playing: T("in riproduzione", "playing"), paused: T("in pausa", "paused"), idle: T("inattivo", "idle"), unavailable: T("non disponibile", "unavailable") };
+  if (v === "on" || v === "home" || v === "open" || v === "playing" || v === "unlocked") return `<span class="on">${esc(words[v])}</span>`;
+  if (v in words) return `<span class="off">${esc(words[v])}</span>`;
+  const n = Number(v);
+  return `<b class="hv">${esc(v !== "" && !isNaN(n) ? dec(n, Number.isInteger(n) ? 0 : 1) : v)}${x.unita ? ` <small>${esc(x.unita)}</small>` : ""}</b>`;
+}
+
+function renderHA() {
+  const s = src("homeassistant"), d = s.data, title = "Home Assistant";
+  if (!d) return card("w-ha", title, "", errBox(s, "Home Assistant"), "ha");
+  let body;
+  if (d.entita) {
+    body = `<div class="fit">${d.entita.map(x => `<div class="dv"><div><div class="t1">${esc(x.nome)}</div></div>${haState(x)}</div>`).join("")}</div>`;
+  } else {
+    const r = d.riepilogo;
+    body = `<div class="big serif">${r.luci.length} <small>${T(r.luci.length === 1 ? "luce accesa" : "luci accese", r.luci.length === 1 ? "light on" : "lights on")}</small></div>
+      <div class="t2 hl">${esc(r.luci.slice(0, 4).join(", "))}${r.luci.length > 4 ? "…" : ""}</div>
+      <div class="kv"><div><span>${T("In casa", "At home")}</span><b>${r.persone ? `${r.persone_casa.length}/${r.persone}` : "–"}</b></div>
+      <div><span>${T("Accesi", "On")}</span><b>${r.accesi}</b></div><div><span>${T("Non disp.", "Unavail.")}</span><b>${r.non_disponibili}</b></div></div>`;
+  }
+  return card("w-ha", title, "", body + (s.err ? errBox(s, "Home Assistant") : ""), "ha");
+}
+
+function customVal(v) {
+  if (v == null) return "–";
+  if (typeof v === "boolean") return v ? "✓" : "✕";
+  if (typeof v === "number") return dec(v, Number.isInteger(v) ? 0 : Math.abs(v) < 10 ? 2 : 1);
+  return esc(v);
+}
+function renderCustom(c) {
+  const all = src("custom").data || {}, x = all[c.id];
+  const id = "w-" + c.id;
+  if (!x) return card(id, esc(c.nome), "", `<div class="empty">${T("In attesa dei dati…", "Waiting for data…")}</div>`, "cust");
+  const vals = x.valori || [];
+  const errHtml = x.ok ? "" : vals.length ? `<div class="stale">${T("Dati vecchi", "Old data")} · ${esc(x.err)}</div>` : `<div class="err">${esc(x.err)}</div>`;
+  const first = vals[0];
+  const head = first ? `<div class="big serif">${customVal(first.valore)}${first.unita ? ` <small>${esc(first.unita)}</small>` : ""}</div><div class="t2">${esc(first.etichetta)}</div>` : "";
+  const rest = vals.slice(1).map(v => `<div class="dv"><div class="t2">${esc(v.etichetta)}</div><b class="hv">${customVal(v.valore)}${v.unita ? ` <small>${esc(v.unita)}</small>` : ""}</b></div>`).join("");
+  return card(id, esc(c.nome), "", `${head}${rest ? `<div class="fit cv">${rest}</div>` : ""}${errHtml}`, "cust");
+}
+
 // ------------------------------------------------------------ disposizione / layout
 const WIDGETS = {
   adg: [() => "AdGuard", () => renderAdguard()], svc: [() => T("Servizi", "Services"), () => renderServices()], nas: [() => "NAS", () => renderNas()],
   dev: [() => T("Dispositivi", "Devices"), () => renderDevices()], bak: [() => "Backup", () => renderBackup()], act: [() => T("Attività", "Activity"), () => renderActivity()],
   cal: [() => T("Appuntamenti", "Calendar"), () => renderCalendar()], doc: [() => T("Documenti", "Documents"), () => renderDocs()], rss: [() => T("Notizie", "News"), () => renderRss()],
+  pve: [() => "Proxmox", () => renderProxmox()], ha: [() => "Home Assistant", () => renderHA()],
 };
-const DEFAULT_LAYOUT = [["adg", 2], ["svc", 2], ["nas", 1], ["dev", 1], ["bak", 1], ["act", 1], ["cal", 1], ["doc", 1], ["rss", 2]]
-  .map(([id, w]) => ({ id, w, on: true }));
+// widget fai da te: aggiunti quando arrivano i dati / custom widgets: added when data arrives
+function syncCustom() {
+  Object.keys(WIDGETS).forEach(k => { if (/^c\d+$/.test(k)) delete WIDGETS[k]; });
+  (D.custom || []).forEach(c => { WIDGETS[c.id] = [() => c.nome, () => renderCustom(c)]; WIDGET_LINK[c.id] = () => c.link || null; });
+}
+const BASE_LAYOUT = [["adg", 2], ["svc", 2], ["nas", 1], ["dev", 1], ["bak", 1], ["act", 1], ["pve", 2], ["ha", 1], ["cal", 1], ["doc", 1], ["rss", 2]];
+const defaultLayout = () => BASE_LAYOUT.concat(((D && D.custom) || []).map(c => [c.id, 1])).map(([id, w]) => ({ id, w, on: true }));
 let EDIT = false, WORK = null, DRAG = null;
 const WIDGET_LINK = {
-  adg: () => D.link_adguard, svc: () => D.link_uptime, nas: () => D.link_truenas,
+  adg: () => D.link_adguard || D.link_pihole, svc: () => D.link_uptime, nas: () => D.link_truenas,
   bak: () => (D.link_truenas ? D.link_truenas.replace(/\/$/, "") + "/ui/data-protection" : null),
   cal: () => D.link_calendario || null, doc: () => D.link_paperless,
+  pve: () => D.link_proxmox, ha: () => D.link_homeassistant,
 };
 
 // widget dei servizi non configurati: non compaiono / unconfigured services are hidden
@@ -461,10 +543,10 @@ function normLayout(l) {
   (Array.isArray(l) ? l : []).forEach(x => {
     if (x && WIDGETS[x.id] && isActive(x.id) && !seen.has(x.id)) { seen.add(x.id); out.push({ id: x.id, w: [1, 2, 4].includes(x.w) ? x.w : 1, on: x.on !== false }); }
   });
-  DEFAULT_LAYOUT.forEach(x => { if (!seen.has(x.id) && isActive(x.id)) out.push({ ...x }); });
+  defaultLayout().forEach(x => { if (!seen.has(x.id) && isActive(x.id)) out.push({ ...x }); });
   return out;
 }
-const layout = () => (EDIT ? WORK : normLayout(D.layout && D.layout.length ? D.layout : DEFAULT_LAYOUT));
+const layout = () => (EDIT ? WORK : normLayout(D.layout && D.layout.length ? D.layout : defaultLayout()));
 
 function renderBento() {
   const L = layout(), vis = L.filter(x => x.on);
@@ -539,7 +621,7 @@ document.addEventListener("click", async e => {
   if (b.dataset.size) { const [id, n] = b.dataset.size.split(":"); WORK.find(x => x.id === id).w = +n; }
   else if (b.dataset.hide) WORK.find(x => x.id === b.dataset.hide).on = false;
   else if (b.dataset.show) WORK.find(x => x.id === b.dataset.show).on = true;
-  else if (b.hasAttribute("data-reset")) WORK = normLayout(DEFAULT_LAYOUT);
+  else if (b.hasAttribute("data-reset")) WORK = normLayout(defaultLayout());
   else if (b.hasAttribute("data-cancel")) { EDIT = false; WORK = null; }
   else if (b.hasAttribute("data-done")) {
     try { await saveLayout(WORK); EDIT = false; WORK = null; }
@@ -646,6 +728,7 @@ async function load() {
     const r = await fetch("/api/dati", { cache: "no-store" });
     if (r.status === 401) return showLogin();
     D = await r.json();
+    syncCustom();
     if (D.lingua && D.lingua !== LANG) setLang(D.lingua);
     if (D.primo_avvio && window.openSetup) return window.openSetup(true);
     const keepSent = [...document.querySelectorAll(".power.sent")].map(b => b.dataset.wake);

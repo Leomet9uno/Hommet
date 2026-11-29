@@ -17,6 +17,10 @@
     { id: "calendario", icon: "google-calendar", name: () => Tx("Calendario", "Calendar"), d: () => Tx("Google, Apple, Outlook (link iCal)", "Google, Apple, Outlook (iCal link)") },
     { id: "rss", icon: "rss", name: () => Tx("Notizie (RSS)", "News (RSS)"), d: () => Tx("Qualsiasi sito con un feed", "Any site with a feed") },
     { id: "hetzner", icon: "hetzner", name: "Hetzner Storage Box", d: () => Tx("Spazio usato dal backup in cloud", "Cloud backup space used") },
+    { id: "pihole", icon: "pi-hole", name: "Pi-hole", d: () => Tx("Pubblicità bloccate (v5 e v6, anche più server)", "Blocked ads (v5 and v6, one or more servers)") },
+    { id: "proxmox", icon: "proxmox", name: "Proxmox VE", d: () => Tx("Nodi, VM e container", "Nodes, VMs and containers") },
+    { id: "home_assistant", icon: "home-assistant", name: "Home Assistant", d: () => Tx("Sensori e stati che scegli tu", "Sensors and states you pick") },
+    { id: "custom", icon: "json", name: () => Tx("Widget fai da te", "Custom widget"), d: () => Tx("Qualsiasi indirizzo che risponde in JSON", "Any address that answers in JSON") },
   ];
   const nm = s => (typeof s.name === "function" ? s.name() : s.name);
 
@@ -26,6 +30,7 @@
     if (id === "hetzner") return W.on.hetzner;
     if (id === "adguard") return Array.isArray(c.adguard) && c.adguard.length > 0;
     if (id === "rss") return Array.isArray(c.rss) && c.rss.length > 0;
+    if (id === "pihole" || id === "custom") return Array.isArray(c[id]) && c[id].length > 0;
     return !!(c[id] && c[id].url !== undefined);
   }
   function toggle(id) {
@@ -34,8 +39,17 @@
     if (id === "hetzner") { W.on.hetzner = !on; return; }
     if (id === "adguard") { c.adguard = on ? [] : [{ nome: "AdGuard", url: "http://", utente_segreto: "adguard_1_username", password_segreta: "adguard_1_password" }]; return; }
     if (id === "rss") { c.rss = on ? [] : [{ nome: "", url: "" }]; return; }
+    if (id === "pihole") { c.pihole = on ? [] : [newPihole(1)]; return; }
+    if (id === "custom") { c.custom = on ? [] : [newCustom()]; return; }
     if (on) delete c[id];
-    else c[id] = id === "truenas" ? { url: "https://", pool: "" } : id === "uptime_kuma" ? { url: "http://", pagina: "" } : { url: "http://" };
+    else c[id] = id === "truenas" ? { url: "https://", pool: "" } : id === "uptime_kuma" ? { url: "http://", pagina: "" }
+      : id === "proxmox" ? { url: "https://" } : id === "home_assistant" ? { url: "http://", entities: [] } : { url: "http://" };
+  }
+  const newPihole = n => ({ nome: n > 1 ? "Pi-hole " + n : "Pi-hole", url: "http://", password_segreta: `pihole_${n}_password` });
+  function newCustom() {
+    const used = new Set((W.cfg.custom || []).map(x => x.id));
+    let n = 1; while (used.has("c" + n)) n++;
+    return { id: "c" + n, nome: "", url: "https://", intestazione: "Authorization", token_segreto: `custom_c${n}_token`, campi: [{ etichetta: "", percorso: "", unita: "" }] };
   }
 
   // ---------------------------------------------------------------- campi / fields
@@ -68,6 +82,25 @@
       `${field(Tx("Giorni da mostrare", "Days ahead"), "calendario.giorni", (c.calendario || {}).giorni || 10)}${field(Tx("Link da aprire (facoltativo)", "Link to open (optional)"), "calendario.link", (c.calendario || {}).link, { ph: "https://calendar.google.com" })}
       <button class="mini add" data-add="cal">+ ${Tx("Aggiungi calendario", "Add calendar")}</button>
       <div class="hint">${Tx("Google Calendar → impostazioni del calendario → Indirizzo segreto in formato iCal.", "Google Calendar → calendar settings → Secret address in iCal format.")}</div>`;
+    if (id === "pihole") return c.pihole.map((a, i) => `<div class="sub">${field(Tx("Nome", "Name"), `pihole.${i}.nome`, a.nome)}${field("URL", `pihole.${i}.url`, a.url, { mono: 1, ph: "http://192.168.1.60" })}
+      ${secretField(Tx("Password (v6) o token API (v5)", "Password (v6) or API token (v5)"), a.password_segreta)}
+      <div class="sres">${res("pihole" + i)}<span>${c.pihole.length > 1 ? `<button class="mini" data-del="pihole.${i}">✕</button>` : ""}${testBtn("pihole", `data-i="${i}"`)}</span></div></div>`).join("") +
+      `<button class="mini add" data-add="pihole">+ ${Tx("Aggiungi server", "Add server")}</button>
+      <div class="hint">${Tx("Pi-hole v6: meglio una <b>password per app</b> (Impostazioni → Web interface / API → App password).", "Pi-hole v6: an <b>app password</b> is best (Settings → Web interface / API → App password).")}</div>`;
+    if (id === "proxmox") return `${field("URL", "proxmox.url", c.proxmox.url, { mono: 1, ph: "https://192.168.1.40:8006" })}${secretField(Tx("Token API", "API token"), "proxmox_token")}
+      <div class="hint">${Tx("Datacenter → Permessi → Token API: crea un token (es. <span class=mono>root@pam!hommet</span>) e dagli il ruolo <b>PVEAuditor</b> su /. Incolla qui <span class=mono>utente@realm!nome=segreto</span>.", "Datacenter → Permissions → API Tokens: create a token (e.g. <span class=mono>root@pam!hommet</span>) and give it the <b>PVEAuditor</b> role on /. Paste <span class=mono>user@realm!name=secret</span> here.")}</div>
+      <div class="sres">${res(id)}${testBtn(id)}</div>`;
+    if (id === "home_assistant") return `${field("URL", "home_assistant.url", c.home_assistant.url, { mono: 1, ph: "http://192.168.1.70:8123" })}${secretField(Tx("Token di accesso", "Access token"), "home_assistant_token")}
+      <label class="sf wide"><span>${Tx("Entità da mostrare (separate da virgola)", "Entities to show (comma separated)")}</span><input data-ents="1" class="mono" value="${e((c.home_assistant.entities || []).join(", "))}" placeholder="sensor.living_room_temperature, light.kitchen" autocomplete="off" spellcheck="false"></label>
+      <div class="hint">${Tx("Token: il tuo profilo in Home Assistant → Sicurezza → Token di accesso a lunga durata. Senza entità vedi luci accese e persone in casa.", "Token: your Home Assistant profile → Security → Long-lived access tokens. With no entities you see lights on and people at home.")}</div>
+      <div class="sres">${res(id)}${testBtn(id)}</div>`;
+    if (id === "custom") return c.custom.map((w, i) => `<div class="sub">${field(Tx("Titolo del riquadro", "Widget title"), `custom.${i}.nome`, w.nome, { ph: Tx("Es. Stazione meteo", "e.g. Weather station") })}${field(Tx("Indirizzo JSON", "JSON address"), `custom.${i}.url`, w.url, { mono: 1, ph: "http://192.168.1.80/api/status" })}
+      ${field(Tx("Link da aprire (facoltativo)", "Link to open (optional)"), `custom.${i}.link`, w.link, { mono: 1 })}
+      <div class="two">${field(Tx("Intestazione (facoltativa)", "Header (optional)"), `custom.${i}.intestazione`, w.intestazione, { mono: 1, ph: "Authorization" })}${secretField(Tx("Valore segreto", "Secret value"), w.token_segreto)}</div>
+      ${(w.campi || []).map((f, j) => `<div class="cfr">${field(Tx("Etichetta", "Label"), `custom.${i}.campi.${j}.etichetta`, f.etichetta, { ph: Tx("Temperatura", "Temperature") })}${field(Tx("Percorso", "Path"), `custom.${i}.campi.${j}.percorso`, f.percorso, { mono: 1, ph: "data.temp" })}${field(Tx("Unità", "Unit"), `custom.${i}.campi.${j}.unita`, f.unita, { ph: "°C" })}<button class="mini" data-del="custom.${i}.campi.${j}">✕</button></div>`).join("")}
+      <div class="sres">${res("custom" + i)}<span><button class="mini add" data-add="cf.${i}">+ ${Tx("Campo", "Field")}</button>${c.custom.length > 1 ? `<button class="mini" data-del="custom.${i}">✕</button>` : ""}${testBtn("custom", `data-i="${i}"`)}</span></div></div>`).join("") +
+      `<button class="mini add" data-add="custom">+ ${Tx("Aggiungi widget", "Add widget")}</button>
+      <div class="hint">${Tx("Premi <b>Prova</b> senza campi: ti mostro i percorsi disponibili (es. <span class=mono>data.0.temp</span>). Il primo campo è il numero grande. Il valore segreto è inviato così com'è, es. <span class=mono>Bearer abc123</span>.", "Press <b>Test</b> with no fields: I'll show the available paths (e.g. <span class=mono>data.0.temp</span>). The first field is the big number. The secret value is sent as is, e.g. <span class=mono>Bearer abc123</span>.")}</div>`;
     if (id === "rss") return `${field(Tx("Titolo del riquadro", "Widget title"), "rss_titolo", c.rss_titolo, { ph: Tx("Notizie", "News") })}` + c.rss.map((f, i) => `<div class="sub row2">${field(Tx("Nome", "Name"), `rss.${i}.nome`, f.nome)}${field("Feed URL", `rss.${i}.url`, f.url, { mono: 1 })}
       <div class="sres">${res("rss" + i)}<span>${c.rss.length > 1 ? `<button class="mini" data-del="rss.${i}">✕</button>` : ""}${testBtn("rss", `data-i="${i}"`)}</span></div></div>`).join("") +
       `<button class="mini add" data-add="rss">+ ${Tx("Aggiungi feed", "Add feed")}</button>`;
@@ -92,7 +125,7 @@
   function step2() {
     return `<div class="shead"><div><div class="eyebrow">${Tx("Servizi", "Services")}</div><h2>${Tx("Cosa c'è <em>a casa tua?</em>", "What's <em>in your home?</em>")}</h2></div>
       <div class="t2 sdesc">${Tx("Accendi quelli che usi. <b>Prova</b> controlla subito indirizzo e chiave.", "Turn on the ones you use. <b>Test</b> checks address and key right away.")}</div></div>
-      <div class="sgrid">${SERVICES.map(s => { const on = isOn(s.id); return `<div class="card svc-c${on ? "" : " spento"}"><div class="sh"><img src="${ICON_CDN}${s.icon}.png" alt="" onerror="this.style.visibility='hidden'"><div><div class="n">${e(nm(s))}</div><div class="d">${e(s.d())}</div></div><button class="tog${on ? " on" : ""}" data-tog="${s.id}" aria-label="on/off"></button></div>${on ? `<div class="sbody">${serviceBody(s.id)}</div>` : ""}</div>`; }).join("")}</div>`;
+      <div class="sgrid">${SERVICES.map(s => { const on = isOn(s.id); return `<div class="card svc-c${on ? "" : " spento"}${on && s.id === "custom" ? " wide" : ""}"><div class="sh"><img src="${ICON_CDN}${s.icon}.png" alt="" onerror="this.style.visibility='hidden'"><div><div class="n">${e(nm(s))}</div><div class="d">${e(s.d())}</div></div><button class="tog${on ? " on" : ""}" data-tog="${s.id}" aria-label="on/off"></button></div>${on ? `<div class="sbody">${serviceBody(s.id)}</div>` : ""}</div>`; }).join("")}</div>`;
   }
   function step3() {
     const c = W.cfg;
@@ -159,6 +192,7 @@
       if (t.dataset.p === "persona" || t.dataset.p === "nome") { const p = document.querySelector(".pv b"); if (p && t.dataset.p === "persona") p.innerHTML = `${greeting(new Date().getHours())}${t.value ? `, <em>${e(t.value)}.</em>` : "."}`; }
     }
     if (t.dataset.s) W.sec[t.dataset.s] = t.value;
+    if (t.dataset.ents) W.cfg.home_assistant.entities = t.value.split(",").map(x => x.trim()).filter(Boolean);
     if (t.dataset.cal) W.cals[+t.dataset.cal].url = t.value;
     if (t.dataset.calcol) W.cals[+t.dataset.calcol].colore = t.value;
   });
@@ -170,7 +204,7 @@
   });
 
   async function runTest(id, i) {
-    const c = W.cfg, key = id === "adguard" ? "adguard" + i : id === "calendario" ? "cal" + i : id === "rss" ? "rss" + i : id;
+    const c = W.cfg, key = ["adguard", "rss", "pihole", "custom"].includes(id) ? id + i : id === "calendario" ? "cal" + i : id;
     let body = { servizio: id, impostazioni: {}, segreti: {} };
     if (id === "truenas") body = { servizio: id, impostazioni: c.truenas, segreti: { truenas_chiave_api: W.sec.truenas_chiave_api || "" } };
     else if (id === "uptime_kuma" || id === "scrutiny") body.impostazioni = c[id];
@@ -179,6 +213,10 @@
     else if (id === "adguard") { const a = c.adguard[i]; body.impostazioni = { ...a, utente: W.sec[a.utente_segreto] || "", password: W.sec[a.password_segreta] || "" }; }
     else if (id === "calendario") body.impostazioni = { url: W.cals[i].url, indice: W.cals[i].presente ? W.cals[i].oi : null };
     else if (id === "rss") body.impostazioni = c.rss[i];
+    else if (id === "pihole") { const a = c.pihole[i]; body.impostazioni = { ...a, password: W.sec[a.password_segreta] || "" }; }
+    else if (id === "proxmox") body = { servizio: id, impostazioni: c.proxmox, segreti: { proxmox_token: W.sec.proxmox_token || "" } };
+    else if (id === "home_assistant") body = { servizio: id, impostazioni: c.home_assistant, segreti: { home_assistant_token: W.sec.home_assistant_token || "" } };
+    else if (id === "custom") { const w = c.custom[i]; body.impostazioni = { ...w, token: W.sec[w.token_segreto] || "" }; }
     body.lingua = LANG;
     W.res[key] = { busy: true, msg: Tx("prova in corso…", "testing…") }; draw();
     try { const r = await post("/api/prova", body); const j = await r.json(); W.res[key] = { ok: j.ok, msg: j.ok ? j.msg : (j.msg || "errore") }; }
@@ -186,6 +224,7 @@
     if (id === "calendario" && i === 0) W.res.calendario = W.res[key];
     if (id === "adguard" && i === 0) W.res.adguard = W.res[key];
     if (id === "rss" && i === 0) W.res.rss = W.res[key];
+    if ((id === "pihole" || id === "custom") && i === 0) W.res[id] = W.res[key];
     if (window.SETUP_OPEN) draw();
   }
 
@@ -203,6 +242,17 @@
     // AdGuard: chiavi dei segreti uniche / unique secret keys
     (c.adguard || []).forEach((a, i) => { a.utente_segreto = a.utente_segreto || `adguard_${i + 1}_username`; a.password_segreta = a.password_segreta || `adguard_${i + 1}_password`; });
     if (!W.on.hetzner) segreti.hetzner_token = null;
+    (c.pihole || []).forEach((a, i) => { a.password_segreta = a.password_segreta || `pihole_${i + 1}_password`; });
+    if (c.proxmox === undefined) segreti.proxmox_token = null;
+    if (c.home_assistant === undefined) segreti.home_assistant_token = null;
+    else c.home_assistant.entities = (c.home_assistant.entities || []).filter(Boolean);
+    c.custom = (c.custom || []).filter(w => w.url && w.url !== "https://" && w.url !== "http://");
+    c.custom.forEach(w => {
+      w.campi = (w.campi || []).filter(f => f.percorso);
+      w.campi.forEach(f => Object.keys(f).forEach(k => { if (f[k] === "") delete f[k]; }));
+      ["link", "intestazione"].forEach(k => { if (!w[k]) delete w[k]; });
+      if (!w.nome) w.nome = Tx("Widget", "Widget");
+    });
     (c.rss || []).splice(0, c.rss ? c.rss.length : 0, ...(c.rss || []).filter(f => f.url));
     (c.app || []).forEach(g => { g.app = (g.app || []).filter(a => a.nome || a.url); g.app.forEach(a => Object.keys(a).forEach(k => { if (a[k] === "") delete a[k]; })); });
     c.dispositivi = (c.dispositivi || []).filter(d => d.nome || d.ip);
@@ -233,6 +283,9 @@
       if (a === "adguard") { const n = c.adguard.length + 1; c.adguard.push({ nome: "AdGuard " + n, url: "http://", utente_segreto: `adguard_${n}_username`, password_segreta: `adguard_${n}_password` }); }
       else if (a === "cal") W.cals.push({ nome: "", colore: "#F07A62", url: "", presente: false });
       else if (a === "rss") c.rss.push({ nome: "", url: "" });
+      else if (a === "pihole") c.pihole.push(newPihole(c.pihole.length + 1));
+      else if (a === "custom") c.custom.push(newCustom());
+      else if (a.startsWith("cf.")) { const w = c.custom[+a.split(".")[1]]; (w.campi = w.campi || []).push({ etichetta: "", percorso: "", unita: "" }); }
       else if (a === "group") c.app.push({ gruppo: Tx("Nuovo gruppo", "New group"), app: [{ nome: "", url: "http://", icona: "" }] });
       else if (a === "dev") c.dispositivi.push({ nome: "", ip: "" });
       else if (a.startsWith("app.")) c.app[+a.split(".")[1]].app.push({ nome: "", url: "http://", icona: "" });
