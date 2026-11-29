@@ -1,0 +1,12 @@
+[Unit]
+Description=Hommet health agent (temperature, RAM, disk) for a second device
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/salute/salute.py
+Restart=always
+User=nobody
+MemoryMax=40M
+
+[Install]
+WantedBy=multi-user.target

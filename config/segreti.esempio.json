@@ -1,0 +1,16 @@
+{
+  "password_pagina": "INSERISCI_QUI",
+
+  "truenas_chiave_api": "INSERISCI_QUI",
+  "paperless_token": "INSERISCI_QUI",
+  "adguard_utente": "INSERISCI_QUI",
+  "adguard_password": "INSERISCI_QUI",
+  "hetzner_token": "INSERISCI_QUI",
+
+  "telegram_token": "INSERISCI_QUI",
+  "telegram_chat_id": "INSERISCI_QUI",
+
+  "calendari_ical": [
+    { "nome": "Personale", "colore": "#5B8CFF", "url": "INSERISCI_QUI" }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "nome": "Casa Rossi",
+  "persona": "Marco",
+  "app": [
+    {
+      "gruppo": "NAS",
+      "app": [
+        { "nome": "TrueNAS", "url": "http://192.168.1.50", "icona": "truenas-scale", "monitor": "TrueNAS" },
+        { "nome": "Immich", "url": "http://192.168.1.50:2283", "icona": "immich", "monitor": "Immich", "truenas": "immich" },
+        { "nome": "Jellyfin", "url": "http://192.168.1.50:8096", "icona": "jellyfin", "monitor": "Jellyfin", "truenas": "jellyfin" }
+      ]
+    },
+    {
+      "gruppo": "Rete",
+      "app": [
+        { "nome": "AdGuard", "url": "http://192.168.1.60:3000", "icona": "adguard-home", "monitor": "AdGuard" },
+        { "nome": "Router", "url": "http://192.168.1.1", "icona": "router", "monitor": "Router" }
+      ]
+    }
+  ],
+  "uptime_kuma": { "url": "http://192.168.1.60:3001", "pagina": "home" },
+  "adguard": [
+    { "nome": "AdGuard", "url": "http://192.168.1.60:3000", "utente_segreto": "adguard_utente", "password_segreta": "adguard_password" }
+  ],
+  "riavvio_automatico": { "attivo": false, "minuti": 5 },
+  "truenas": { "url": "https://192.168.1.50", "pool": "tank" },
+  "scrutiny": { "url": "http://192.168.1.50:8080" },
+  "paperless": { "url": "http://192.168.1.50:8000", "url_pubblico": "http://192.168.1.50:8000" },
+  "calendario": { "giorni": 10, "link": "https://calendar.google.com" },
+  "rss_titolo": "Tecnologia",
+  "rss": [
+    { "nome": "The Verge", "url": "https://www.theverge.com/rss/index.xml" },
+    { "nome": "Ars Technica", "url": "https://feeds.arstechnica.com/arstechnica/index" }
+  ],
+  "rete": { "broadcast": "192.168.1.255" },
+  "dispositivi": [
+    { "id": "pc", "nome": "PC", "ip": "192.168.1.20", "mac": "00:11:22:33:44:55", "descr": "Desktop" },
+    { "id": "server", "nome": "Raspberry Pi", "ip": "192.168.1.60", "questo": true, "descr": "Questo server" },
+    { "id": "router", "nome": "Router", "ip": "192.168.1.1", "descr": "192.168.1.1" }
+  ]
+}

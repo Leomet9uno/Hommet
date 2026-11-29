@@ -1,0 +1,1316 @@
+#!/usr/bin/env python3
+"""Hommet - a beautiful self-hosted homescreen for your home lab / homescreen per la rete di casa.
+
+Usa solo la libreria standard di Python: nessuna installazione richiesta.
+Legge le impostazioni da config/impostazioni.json e le chiavi da
+config/segreti.json, raccoglie i dati dai servizi in background e li
+serve alla pagina su /api/dati.
+"""
+import base64
+import email.utils
+import html
+import json
+import os
+import re
+import socket
+import ssl
+import subprocess
+import threading
+import time
+import traceback
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CFG_DIR = os.environ.get("CONFIG_DIR", os.path.join(BASE, "config"))
+DATA_DIR = os.environ.get("DATA_DIR", os.path.join(BASE, "data"))
+STATIC_DIR = os.path.join(BASE, "static")
+PORT = int(os.environ.get("PORT", "8080"))
+STATE_FILE = os.path.join(DATA_DIR, "stato.json")
+LAYOUT_FILE = os.path.join(DATA_DIR, "disposizione.json")
+WIDGET_IDS = {"adg", "svc", "nas", "dev", "bak", "act", "cal", "doc", "rss"}
+
+
+def log(*a):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
+
+
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+    except Exception as e:  # file scritto male: lo diciamo chiaramente nei log
+        log(f"ERRORE nel file {os.path.basename(path)}: {e}")
+        return default
+
+
+CFG = load_json(os.path.join(CFG_DIR, "impostazioni.json"), {})
+SEC = load_json(os.path.join(CFG_DIR, "segreti.json"), {})
+
+
+def secret(key):
+    v = SEC.get(key)
+    if not v or (isinstance(v, str) and v.startswith("INSERISCI")):
+        return None
+    return v
+
+
+# ---------------------------------------------------------------- ora italiana
+def _last_sunday(y, m):
+    d = (date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)) - timedelta(days=1)
+    while d.weekday() != 6:
+        d -= timedelta(days=1)
+    return d
+
+
+def rome_offset_for_utc(u):
+    """Ore di differenza tra Roma e UTC per un istante UTC (naive)."""
+    y = u.year
+    start = datetime.combine(_last_sunday(y, 3), datetime.min.time()) + timedelta(hours=1)
+    end = datetime.combine(_last_sunday(y, 10), datetime.min.time()) + timedelta(hours=1)
+    return 2 if start <= u < end else 1
+
+
+def utc_to_rome(u):
+    if u.tzinfo:
+        u = u.astimezone(timezone.utc).replace(tzinfo=None)
+    return u + timedelta(hours=rome_offset_for_utc(u))
+
+
+def rome_to_utc(local):
+    off = rome_offset_for_utc(local - timedelta(hours=1))
+    return local - timedelta(hours=off)
+
+
+def now_utc():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def now_rome():
+    return utc_to_rome(now_utc())
+
+
+def ts_to_rome_iso(ts):
+    return utc_to_rome(datetime.fromtimestamp(ts, timezone.utc)).isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------------- HTTP
+_CTX = ssl.create_default_context()
+_CTX.check_hostname = False
+_CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa (es. TrueNAS)
+
+
+def http_get(url, headers=None, timeout=8, as_json=True, auth=None):
+    h = {"User-Agent": "Hommet/0.1", "Accept": "*/*"}
+    if headers:
+        h.update(headers)
+    if auth:
+        h["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
+    req = urllib.request.Request(url, headers=h)
+    with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
+        body = r.read()
+    return json.loads(body) if as_json else body
+
+
+def short_err(e):
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code in (401, 403):
+            return f"accesso negato ({e.code}): controlla la chiave o la password"
+        return f"errore HTTP {e.code}"
+    if isinstance(e, urllib.error.URLError):
+        r = getattr(e, "reason", e)
+        if isinstance(r, socket.timeout) or "timed out" in str(r):
+            return "non risponde (timeout)"
+        return f"non raggiungibile ({r})"
+    if isinstance(e, (socket.timeout, TimeoutError)):
+        return "non risponde (timeout)"
+    return str(e)[:160]
+
+
+# --------------------------------------------------------------------- stato
+LOCK = threading.Lock()
+SOURCES = {}  # nome -> {"ok", "data", "err", "at"}
+P = load_json(STATE_FILE, {})
+P.setdefault("storia", {})      # monitor -> {"YYYY-MM-DDTHH": 0/1/2}
+P.setdefault("eventi", [])      # [{"t": ts, "testo", "tipo"}]
+P.setdefault("ultimo", {})      # monitor -> stato
+P.setdefault("giu_da", {})      # monitor -> ts
+P.setdefault("backup_visti", {})  # id attività -> ts fine
+P.setdefault("backup_storia", {})  # id attività -> [{"t", "ok"}]
+for _e in P["eventi"]:
+    _e["testo"] = _e["testo"].replace("Backup Backup ", "Backup ")
+_dirty = False
+
+
+def set_source(name, data=None, err=None):
+    with LOCK:
+        prev = SOURCES.get(name, {})
+        if err is None:
+            SOURCES[name] = {"ok": True, "data": data, "err": None, "at": time.time()}
+        else:
+            # teniamo gli ultimi dati buoni, segnando l'errore
+            SOURCES[name] = {"ok": False, "data": prev.get("data"), "err": err, "at": time.time()}
+            log(f"[{name}] {err}")
+
+
+def _dedupe_events():
+    seen, out = set(), []
+    for e in sorted(P["eventi"], key=lambda e: -e["t"]):
+        k = (e["testo"], round(e["t"] / 60))
+        if k not in seen:
+            seen.add(k)
+            out.append(e)
+    P["eventi"] = out[:40]
+
+
+def add_event(testo, tipo="info", t=None):
+    global _dirty
+    with LOCK:
+        P["eventi"].insert(0, {"t": t or time.time(), "testo": testo, "tipo": tipo})
+        _dedupe_events()
+        _dirty = True
+
+
+def save_state(force=False):
+    global _dirty
+    with LOCK:
+        if not (_dirty or force):
+            return
+        tmp = STATE_FILE + ".tmp"
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(P, f)
+        os.replace(tmp, STATE_FILE)
+        _dirty = False
+
+
+# ------------------------------------------------------------- Uptime Kuma
+SEVERITY = {0: 3, 2: 2, 3: 1, 1: 0}  # più alto = peggio
+
+
+def _parse_kuma_time(s):
+    try:
+        s = s.replace("T", " ").replace("Z", "")
+        return datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S")  # UTC
+    except Exception:
+        return None
+
+
+def _bucket_key(rome_dt):
+    return rome_dt.strftime("%Y-%m-%dT%H")
+
+
+def collect_kuma():
+    global _dirty
+    c = CFG.get("uptime_kuma", {})
+    url, slug = c.get("url", "").rstrip("/"), c.get("pagina", "home")
+    page = http_get(f"{url}/api/status-page/{slug}")
+    hb = http_get(f"{url}/api/status-page/heartbeat/{slug}")
+    beats_all = hb.get("heartbeatList", {})
+    uptime = hb.get("uptimeList", {})
+    monitors = []
+    for g in page.get("publicGroupList", []):
+        for m in g.get("monitorList", []):
+            monitors.append(m)
+    out = []
+    now = time.time()
+    with LOCK:
+        for m in monitors:
+            mid, name = str(m["id"]), m["name"]
+            beats = beats_all.get(mid) or beats_all.get(int(mid)) or []
+            hist = P["storia"].setdefault(name, {})
+            for b in beats:
+                t = _parse_kuma_time(b.get("time", ""))
+                if t is None:
+                    continue
+                k = _bucket_key(utc_to_rome(t))
+                st = b.get("status", 1)
+                if k not in hist or SEVERITY.get(st, 0) > SEVERITY.get(hist[k], 0):
+                    hist[k] = st
+            status = beats[-1].get("status", 1) if beats else None
+            if status is not None:
+                k = _bucket_key(now_rome())
+                if k not in hist or SEVERITY.get(status, 0) > SEVERITY.get(hist[k], 0):
+                    hist[k] = status
+            prev = P["ultimo"].get(name)
+            if status == 0 and prev != 0:
+                since = now
+                for b in reversed(beats):  # inizio della serie di "giù"
+                    if b.get("status") != 0:
+                        break
+                    t = _parse_kuma_time(b.get("time", ""))
+                    if t:
+                        since = t.replace(tzinfo=timezone.utc).timestamp()
+                P["giu_da"][name] = since
+                P["eventi"].insert(0, {"t": since, "testo": f"{name} non risponde", "tipo": "errore"})
+            elif status == 1 and prev == 0:
+                P["giu_da"].pop(name, None)
+                P["eventi"].insert(0, {"t": now, "testo": f"{name} di nuovo online", "tipo": "ok"})
+            if status is not None:
+                P["ultimo"][name] = status
+            # tieni 48 ore di storia
+            limit = _bucket_key(now_rome() - timedelta(hours=48))
+            for k in [k for k in hist if k < limit]:
+                del hist[k]
+            out.append({
+                "nome": name,
+                "stato": status,
+                "uptime24": uptime.get(f"{mid}_24"),
+                "giu_da": P["giu_da"].get(name) if status == 0 else None,
+                "ultimo_msg": (beats[-1].get("msg") or "")[:120] if beats else "",
+            })
+        _dedupe_events()
+        _dirty = True
+    set_source("kuma", {"monitor": out})
+
+
+def kuma_strips(hours):
+    """Per ogni monitor: lista di stati, dal più vecchio all'ora attuale."""
+    now = now_rome()
+    keys = [_bucket_key(now - timedelta(hours=h)) for h in range(hours - 1, -1, -1)]
+    with LOCK:
+        return {name: [hist.get(k) for k in keys] for name, hist in P["storia"].items()}
+
+
+# ------------------------------------------------------------------ AdGuard
+def collect_adguard():
+    out = []
+    for inst in CFG.get("adguard", []):
+        url = inst["url"].rstrip("/")
+        cred = (secret(inst.get("utente_segreto", "")) or "", secret(inst.get("password_segreta", "")) or "")
+        try:
+            s = http_get(f"{url}/control/stats", auth=cred)
+            hourly_q = s.get("dns_queries", []) if s.get("time_units") == "hours" else []
+            hourly_b = s.get("blocked_filtering", []) if s.get("time_units") == "hours" else []
+            out.append({
+                "nome": inst["nome"], "ok": True,
+                "richieste": s.get("num_dns_queries", 0),
+                "bloccate": s.get("num_blocked_filtering", 0) + s.get("num_replaced_safebrowsing", 0)
+                + s.get("num_replaced_parental", 0),
+                "latenza_ms": round((s.get("avg_processing_time") or 0) * 1000, 1),
+                "ore_richieste": hourly_q[-24:], "ore_bloccate": hourly_b[-24:],
+                "top_bloccati": [[k, v] for d in (s.get("top_blocked_domains") or []) for k, v in d.items()][:10],
+            })
+        except Exception as e:
+            out.append({"nome": inst["nome"], "ok": False, "err": short_err(e)})
+    if out and not any(i["ok"] for i in out):
+        set_source("adguard", {"istanze": out}, err="nessun AdGuard raggiungibile")
+    else:
+        set_source("adguard", {"istanze": out})
+
+
+# ------------------------------------------------------------------ TrueNAS
+def _tn_date(v):
+    if isinstance(v, dict) and "$date" in v:
+        return v["$date"] / 1000
+    if isinstance(v, (int, float)):
+        return v / 1000 if v > 1e11 else v
+    return None
+
+
+class TrueNASError(Exception):
+    pass
+
+
+class TrueNASWS:
+    """Client minimo JSON-RPC 2.0 su WebSocket (l'API ufficiale di TrueNAS 25.x)."""
+
+    def __init__(self, url, key, timeout=12):
+        u = urllib.parse.urlparse(url)
+        self.host, self.tls = u.hostname, u.scheme == "https"
+        self.port = u.port or (443 if self.tls else 80)
+        self.key, self.timeout, self.n, self.sock = key, timeout, 0, None
+
+    def __enter__(self):
+        raw = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        self.sock = _CTX.wrap_socket(raw, server_hostname=self.host) if self.tls else raw
+        k = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET /api/current HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n"
+                           f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {k}\r\n"
+                           "Sec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while not head.endswith(b"\r\n\r\n"):
+            c = self.sock.recv(1)
+            if not c:
+                raise TrueNASError("connessione chiusa")
+            head += c
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise TrueNASError("websocket rifiutato: " + head.split(b"\r\n", 1)[0].decode(errors="replace"))
+        if self.call("auth.login_with_api_key", [self.key]) is not True:
+            raise TrueNASError("chiave API di TrueNAS rifiutata")
+        return self
+
+    def __exit__(self, *a):
+        try:
+            self._send_frame(b"", 8)
+            self.sock.close()
+        except Exception:
+            pass
+
+    def _recvn(self, n):
+        b = b""
+        while len(b) < n:
+            c = self.sock.recv(n - len(b))
+            if not c:
+                raise TrueNASError("connessione chiusa")
+            b += c
+        return b
+
+    def _send_frame(self, data, op=1):
+        hdr = bytes([0x80 | op])
+        n = len(data)
+        if n < 126:
+            hdr += bytes([0x80 | n])
+        elif n < 65536:
+            hdr += bytes([0x80 | 126]) + n.to_bytes(2, "big")
+        else:
+            hdr += bytes([0x80 | 127]) + n.to_bytes(8, "big")
+        mask = os.urandom(4)
+        self.sock.sendall(hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _recv_msg(self):
+        buf = b""
+        while True:
+            b0, b1 = self._recvn(2)
+            op, n = b0 & 0x0F, b1 & 0x7F
+            if n == 126:
+                n = int.from_bytes(self._recvn(2), "big")
+            elif n == 127:
+                n = int.from_bytes(self._recvn(8), "big")
+            data = self._recvn(n)
+            if op == 9:
+                self._send_frame(data, 10)
+                continue
+            if op == 8:
+                raise TrueNASError("connessione chiusa da TrueNAS")
+            if op in (0, 1, 2):
+                buf += data
+                if b0 & 0x80:
+                    return json.loads(buf)
+
+    def call(self, method, params=None):
+        self.n += 1
+        mid = self.n
+        self._send_frame(json.dumps({"jsonrpc": "2.0", "id": mid, "method": method, "params": params or []}).encode())
+        while True:
+            m = self._recv_msg()
+            if m.get("id") != mid:
+                continue
+            if "error" in m:
+                e = m["error"]
+                reason = ((e.get("data") or {}).get("reason") or e.get("message") or str(e))
+                raise TrueNASError(f"{method}: {reason}"[:200])
+            return m.get("result")
+
+
+def tn_key():
+    key = secret("truenas_chiave_api")
+    if not key:
+        raise RuntimeError("manca la chiave API di TrueNAS in segreti.json")
+    return key
+
+
+_ALERT_IT = [  # (classe TrueNAS o testo inglese, traduzione)
+    (r"HasUpdate|system update is available", "Aggiornamento di TrueNAS disponibile"),
+    (r"AppUpdate|ChartReleaseUpdate|update is available for .*app|Update available for", "Aggiornamento disponibile per un'app"),
+    (r"ScrubPaused", "Controllo dei dischi (scrub) in pausa"),
+    (r"ScrubStarted|scrub of pool .* started", "Controllo dei dischi (scrub) in corso"),
+    (r"ZpoolCapacity|is over \d+% full|capacity", "Il pool si sta riempiendo"),
+    (r"CloudSyncTaskFailed|Cloud Sync task .* failed", "Un backup in cloud non è riuscito"),
+    (r"VolumeStatus|is DEGRADED|pool .* state is", "Il pool ha un problema"),
+    (r"SMART|smartd", "Un disco segnala un problema (SMART)"),
+    (r"NTPHealthCheck|NTP", "Orologio del NAS non sincronizzato"),
+    (r"SSL|certificate", "Certificato in scadenza"),
+]
+
+
+def tn_alert(a):
+    """Allarme TrueNAS tradotto in italiano; lieve = solo informativo (es. aggiornamenti)."""
+    orig = (a.get("formatted") or a.get("text") or "")[:200]
+    key = f"{a.get('klass', '')} {orig}"
+    testo = next((it for rx, it in _ALERT_IT if re.search(rx, key, re.I)), orig)
+    lvl = (a.get("level") or "").upper()
+    lieve = lvl in ("INFO", "NOTICE") or "Aggiornamento" in testo
+    return {"livello": lvl, "testo": testo, "originale": orig, "lieve": lieve}
+
+
+def collect_truenas():
+    global _dirty
+    c = CFG.get("truenas", {})
+    url = c.get("url", "").rstrip("/")
+    key = tn_key()
+    pool_name = c.get("pool", "")
+    apps = {}
+    try:  # API nuova (WebSocket); quella REST verrà tolta in TrueNAS 26
+        with TrueNASWS(url, key) as tn:
+            info = tn.call("system.info")
+            pools = tn.call("pool.query")
+            alerts = tn.call("alert.list")
+            pool_name = pool_name or (pools[0]["name"] if pools else "")
+            try:
+                ds = tn.call("pool.dataset.get_instance", [pool_name])
+            except Exception:
+                ds = None
+            tasks = tn.call("cloudsync.query")
+            try:
+                apps = {a["name"]: a.get("state") for a in tn.call("app.query", [[], {"select": ["name", "state"]}])}
+            except Exception:
+                apps = {}
+        api = "websocket"
+    except TrueNASError as e:
+        if "rifiutata" in str(e):
+            raise
+        log(f"[truenas] websocket non disponibile ({e}), uso l'API REST")
+        h = {"Authorization": f"Bearer {key}"}
+        info = http_get(f"{url}/api/v2.0/system/info", headers=h)
+        pools = http_get(f"{url}/api/v2.0/pool", headers=h)
+        alerts = http_get(f"{url}/api/v2.0/alert/list", headers=h)
+        pool_name = pool_name or (pools[0]["name"] if pools else "")
+        try:
+            ds = http_get(f"{url}/api/v2.0/pool/dataset/id/{urllib.parse.quote(pool_name, safe='')}", headers=h)
+        except Exception:
+            ds = None
+        tasks = http_get(f"{url}/api/v2.0/cloudsync", headers=h)
+        api = "rest"
+    pool = next((p for p in pools if p.get("name") == pool_name), pools[0] if pools else {})
+    size, alloc = pool.get("size"), pool.get("allocated")
+    if ds:  # spazio utilizzabile del dataset (senza parità)
+        try:
+            used, avail = ds["used"]["parsed"], ds["available"]["parsed"]
+            size, alloc = used + avail, used
+        except Exception:
+            pass
+    active = [a for a in alerts if not a.get("dismissed")]
+    data = {
+        "nome": pool_name,
+        "stato_pool": pool.get("status"),
+        "sano": pool.get("healthy"),
+        "totale": size, "usato": alloc,
+        "acceso_da": info.get("uptime_seconds"),
+        "carico": (info.get("loadavg") or [None])[0],
+        "versione": info.get("version"),
+        "allarmi": [tn_alert(a) for a in active],
+        "app": apps,
+        "api": api,
+    }
+    set_source("truenas", data)
+
+    # attività di backup in cloud
+    out = []
+    with LOCK:
+        for t in tasks:
+            job = t.get("job") or {}
+            fin, ini = _tn_date(job.get("time_finished")), _tn_date(job.get("time_started"))
+            state = job.get("state")
+            tid = str(t.get("id"))
+            if fin and state in ("SUCCESS", "FAILED", "ABORTED"):
+                seen = P["backup_visti"].get(tid)
+                if seen != fin:
+                    P["backup_visti"][tid] = fin
+                    hs = P["backup_storia"].setdefault(tid, [])
+                    hs.append({"t": fin, "ok": state == "SUCCESS"})
+                    del hs[:-14]
+                    if time.time() - fin < 36 * 3600:  # al primo avvio solo quelli recenti
+                        ok = state == "SUCCESS"
+                        P["eventi"].append({"t": fin, "tipo": "ok" if ok else "errore",
+                                            "testo": (lambda n: n if n.lower().startswith("backup") else "Backup " + n)(t.get('description') or tid) + " "
+                                                     + ("completato" if ok else "non riuscito")})
+                        _dirty = True
+            out.append({
+                "nome": t.get("description") or f"Attività {tid}",
+                "storia": list(P["backup_storia"].get(tid, [])),
+                "attiva": t.get("enabled", True),
+                "stato": state,
+                "inizio": ini, "fine": fin,
+                "durata_s": (fin - ini) if fin and ini else None,
+                "orario": (t.get("schedule") or {}).get("hour"),
+                "minuto": (t.get("schedule") or {}).get("minute"),
+            })
+        _dedupe_events()
+    set_source("backup", {"attivita": out})
+
+
+# ------------------------------------------------------------------ Scrutiny
+def collect_scrutiny():
+    url = CFG.get("scrutiny", {}).get("url", "").rstrip("/")
+    s = http_get(f"{url}/api/summary")
+    summ = (s.get("data") or {}).get("summary") or {}
+    temps, ok, bad, dischi = [], 0, 0, []
+    for d in summ.values():
+        dev = d.get("device") or {}
+        if dev.get("archived"):
+            continue
+        st = dev.get("device_status", 0)
+        if st == 0:
+            ok += 1
+        else:
+            bad += 1
+        t = (d.get("smart") or {}).get("temp")
+        if t:
+            temps.append(t)
+        dischi.append({"nome": dev.get("device_name") or dev.get("wwn", "?"), "modello": dev.get("model_name", ""),
+                       "temp": t, "stato": st})
+    dischi.sort(key=lambda x: x["nome"])
+    set_source("scrutiny", {"sani": ok, "guasti": bad, "temp_max": max(temps) if temps else None,
+                            "temp_media": round(sum(temps) / len(temps)) if temps else None, "dischi": dischi})
+
+
+# ----------------------------------------------------------------- Paperless
+_TAGS = {"at": 0, "map": {}}
+
+
+def collect_paperless():
+    c = CFG.get("paperless", {})
+    url = c.get("url", "").rstrip("/")
+    tok = secret("paperless_token")
+    if not tok:
+        raise RuntimeError("manca il token di Paperless in segreti.json")
+    h = {"Authorization": f"Token {tok}", "Accept": "application/json"}
+    if time.time() - _TAGS["at"] > 3600:
+        tags = http_get(f"{url}/api/tags/?page_size=500", headers=h)
+        _TAGS["map"] = {t["id"]: {"nome": t["name"], "colore": t.get("color") or "#8C857A"}
+                        for t in tags.get("results", [])}
+        _TAGS["at"] = time.time()
+    docs = http_get(f"{url}/api/documents/?ordering=-added&page_size=10", headers=h)
+    pub = c.get("url_pubblico", url).rstrip("/")
+    out = []
+    for d in docs.get("results", []):
+        tag = next((_TAGS["map"][t] for t in d.get("tags", []) if t in _TAGS["map"]
+                    and not _TAGS["map"][t]["nome"].lower().startswith(("paperless-gpt", "inbox"))), None)
+        out.append({"titolo": d.get("title"), "data": d.get("added") or d.get("created"),
+                    "tag": tag, "link": f"{pub}/documents/{d.get('id')}/details"})
+    set_source("paperless", {"totale": docs.get("count"), "documenti": out})
+
+
+# -------------------------------------------------------------- Calendario
+def _ics_unfold(text):
+    lines = []
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw.startswith((" ", "\t")) and lines:
+            lines[-1] += raw[1:]
+        else:
+            lines.append(raw)
+    return lines
+
+
+def _ics_unescape(s):
+    return s.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+
+
+def _ics_dt(value, params):
+    """Restituisce (datetime locale Roma naive, tutto_il_giorno)."""
+    v = value.strip()
+    if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", v):
+        return datetime.strptime(v[:8], "%Y%m%d"), True
+    if v.endswith("Z"):
+        return utc_to_rome(datetime.strptime(v[:15], "%Y%m%dT%H%M%S")), False
+    return datetime.strptime(v[:15], "%Y%m%dT%H%M%S"), False  # TZID: trattato come ora italiana
+
+
+_WD = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+
+
+def _add_months(d, n):
+    m = d.month - 1 + n
+    y, m = d.year + m // 12, m % 12 + 1
+    import calendar
+    last = calendar.monthrange(y, m)[1]
+    return d.replace(year=y, month=m, day=min(d.day, last)), d.day <= last
+
+
+def _nth_weekday(y, m, wd, n):
+    import calendar
+    days = [d for d in range(1, calendar.monthrange(y, m)[1] + 1) if date(y, m, d).weekday() == wd]
+    try:
+        return days[n - 1] if n > 0 else days[n]
+    except IndexError:
+        return None
+
+
+def _expand(start, rrule, until_window):
+    """Genera le date di inizio di un evento ricorrente (semplificato ma copre i casi comuni)."""
+    r = dict(p.split("=", 1) for p in rrule.split(";") if "=" in p)
+    freq = r.get("FREQ")
+    interval = int(r.get("INTERVAL", "1"))
+    count = int(r["COUNT"]) if "COUNT" in r else None
+    until = None
+    if "UNTIL" in r:
+        try:
+            until, _ = _ics_dt(r["UNTIL"], {})
+        except Exception:
+            pass
+    end = min(until_window, until) if until else until_window
+    byday = r.get("BYDAY", "")
+    n = 0
+    if freq == "WEEKLY":
+        days = sorted(_WD[d[-2:]] for d in byday.split(",") if d[-2:] in _WD) or [start.weekday()]
+        week0 = start - timedelta(days=start.weekday())
+        w = 0
+        while w < 600:
+            base = week0 + timedelta(weeks=w * interval)
+            for wd in days:
+                d = base + timedelta(days=wd)
+                if d < start:
+                    continue
+                if d > end or (count and n >= count):
+                    return
+                n += 1
+                yield d
+            w += 1
+    elif freq == "DAILY":
+        d = start
+        for _ in range(4000):
+            if d > end or (count and n >= count):
+                return
+            n += 1
+            yield d
+            d += timedelta(days=interval)
+    elif freq == "MONTHLY":
+        m = re.fullmatch(r"([+-]?\d)?(MO|TU|WE|TH|FR|SA|SU)", byday) if byday else None
+        for i in range(0, 1200):
+            if m:
+                y, mo = start.year + (start.month - 1 + i * interval) // 12, (start.month - 1 + i * interval) % 12 + 1
+                day = _nth_weekday(y, mo, _WD[m.group(2)], int(m.group(1) or 1))
+                if not day:
+                    continue
+                d = start.replace(year=y, month=mo, day=day)
+                if d < start:
+                    continue
+            else:
+                d, valid = _add_months(start, i * interval)
+                if not valid:
+                    continue
+            if d > end or (count and n >= count):
+                return
+            n += 1
+            yield d
+    elif freq == "YEARLY":
+        for i in range(0, 200):
+            try:
+                d = start.replace(year=start.year + i * interval)
+            except ValueError:
+                continue
+            if d > end or (count and n >= count):
+                return
+            n += 1
+            yield d
+    else:
+        yield start
+
+
+def parse_ics(text, color, cal_name, win_start, win_end):
+    events, overrides = [], {}
+    cur = None
+    for line in _ics_unfold(text):
+        if line == "BEGIN:VEVENT":
+            cur = {"exdate": set()}
+            continue
+        if line == "END:VEVENT":
+            if cur:
+                events.append(cur)
+            cur = None
+            continue
+        if cur is None or ":" not in line:
+            continue
+        head, value = line.split(":", 1)
+        parts = head.split(";")
+        key = parts[0].upper()
+        params = dict(p.split("=", 1) for p in parts[1:] if "=" in p)
+        try:
+            if key in ("DTSTART", "DTEND", "RECURRENCE-ID"):
+                cur[key] = _ics_dt(value, params)
+            elif key == "EXDATE":
+                for v in value.split(","):
+                    cur["exdate"].add(_ics_dt(v, params)[0])
+            elif key in ("SUMMARY", "RRULE", "UID", "STATUS", "LOCATION"):
+                cur[key] = _ics_unescape(value)
+        except Exception:
+            continue
+    for ev in events:
+        if "RECURRENCE-ID" in ev:
+            overrides[(ev.get("UID"), ev["RECURRENCE-ID"][0])] = ev
+    out = []
+
+    def push(ev, start, allday, dur):
+        if ev.get("STATUS", "").upper() == "CANCELLED":
+            return
+        end = start + dur
+        if allday:
+            if end.date() <= win_start.date() and start.date() < win_start.date():
+                return
+        elif end < win_start:
+            return
+        if start > win_end:
+            return
+        out.append({"inizio": start.isoformat(timespec="minutes"), "tutto_il_giorno": allday,
+                    "titolo": ev.get("SUMMARY", "(senza titolo)"), "luogo": ev.get("LOCATION", ""),
+                    "colore": color, "calendario": cal_name})
+
+    for ev in events:
+        if "DTSTART" not in ev or "RECURRENCE-ID" in ev:
+            continue
+        start, allday = ev["DTSTART"]
+        dur = (ev["DTEND"][0] - start) if "DTEND" in ev else timedelta(days=1 if allday else 0, hours=0 if allday else 1)
+        if "RRULE" in ev:
+            for s in _expand(start, ev["RRULE"], win_end):
+                if s in ev["exdate"]:
+                    continue
+                ov = overrides.get((ev.get("UID"), s))
+                if ov and "DTSTART" in ov:
+                    o_start, o_all = ov["DTSTART"]
+                    o_dur = (ov["DTEND"][0] - o_start) if "DTEND" in ov else dur
+                    push(ov, o_start, o_all, o_dur)
+                else:
+                    push(ev, s, allday, dur)
+        else:
+            push(ev, start, allday, dur)
+    return out
+
+
+def collect_calendar():
+    cals = SEC.get("calendari_ical") or []
+    cals = [c for c in cals if c.get("url") and not c["url"].startswith("INSERISCI")]
+    if not cals:
+        raise RuntimeError("nessun calendario: inserisci il link iCal segreto in segreti.json")
+    days = CFG.get("calendario", {}).get("giorni", 10)
+    now = now_rome()
+    win_start, win_end = now - timedelta(hours=1), now + timedelta(days=days)
+    out, errs, texts = [], [], []
+    for c in cals:
+        try:
+            text = http_get(c["url"], as_json=False, timeout=15).decode("utf-8", "replace")
+            texts.append((text, c))
+            out += parse_ics(text, c.get("colore", "#5B8CFF"), c.get("nome", ""), win_start, win_end)
+        except Exception as e:
+            errs.append(f"{c.get('nome', 'calendario')}: {short_err(e)}")
+    out.sort(key=lambda e: (e["inizio"][:10], not e["tutto_il_giorno"], e["inizio"]))
+    if errs and not out:
+        raise RuntimeError("; ".join(errs))
+    prossimo = None
+    if not out:  # niente nei prossimi giorni: cerco il primo appuntamento nei 6 mesi dopo
+        later = []
+        for t, c in texts:
+            try:
+                later += parse_ics(t, c.get("colore", "#5B8CFF"), c.get("nome", ""), win_end, now + timedelta(days=183))
+            except Exception:
+                pass
+        later.sort(key=lambda e: e["inizio"])
+        prossimo = later[0] if later else None
+    set_source("calendario", {"eventi": out[:12], "giorni": days, "prossimo": prossimo})
+
+
+# ----------------------------------------------------------------------- RSS
+_NS = {"atom": "http://www.w3.org/2005/Atom", "media": "http://search.yahoo.com/mrss/",
+       "content": "http://purl.org/rss/1.0/modules/content/"}
+_IMG = re.compile(r'<img[^>]+src=["\']([^"\']+)', re.I)
+
+
+def _rss_date(s):
+    if not s:
+        return None
+    try:
+        return email.utils.parsedate_to_datetime(s).timestamp()
+    except Exception:
+        pass
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def _text(el):
+    return html.unescape("".join(el.itertext()).strip()) if el is not None else ""
+
+
+def parse_feed(xml_bytes, source):
+    root = ET.fromstring(xml_bytes)
+    items = []
+    if root.tag.endswith("rss") or root.find("channel") is not None:
+        for it in root.iter("item"):
+            img = None
+            for tag in ("media:content", "media:thumbnail"):
+                m = it.find(tag, _NS)
+                if m is not None and m.get("url"):
+                    img = m.get("url")
+                    break
+            enc = it.find("enclosure")
+            if not img and enc is not None and (enc.get("type") or "").startswith("image"):
+                img = enc.get("url")
+            if not img:
+                desc = (it.findtext("description") or "") + (it.findtext("content:encoded", namespaces=_NS) or "")
+                m = _IMG.search(desc)
+                img = m.group(1) if m else None
+            items.append({"titolo": _text(it.find("title")), "link": (it.findtext("link") or "").strip(),
+                          "data": _rss_date(it.findtext("pubDate")), "immagine": img, "fonte": source})
+    else:  # Atom
+        for en in root.findall("atom:entry", _NS):
+            link = en.find("atom:link[@rel='alternate']", _NS)
+            if link is None:
+                link = en.find("atom:link", _NS)
+            body = (en.findtext("atom:summary", namespaces=_NS) or "") + (en.findtext("atom:content", namespaces=_NS) or "")
+            m = _IMG.search(body)
+            mc = en.find("media:content", _NS)
+            if mc is None:
+                mc = en.find("media:thumbnail", _NS)
+            img = mc.get("url") if mc is not None else (m.group(1) if m else None)
+            items.append({"titolo": _text(en.find("atom:title", _NS)),
+                          "link": link.get("href") if link is not None else "",
+                          "data": _rss_date(en.findtext("atom:published", namespaces=_NS)
+                                            or en.findtext("atom:updated", namespaces=_NS)),
+                          "immagine": img, "fonte": source})
+    return items[:15]
+
+
+def collect_rss():
+    feeds = CFG.get("rss", [])
+    allit, errs = [], []
+    for f in feeds:
+        try:
+            allit += parse_feed(http_get(f["url"], as_json=False, timeout=15), f["nome"])
+        except Exception as e:
+            errs.append(f"{f['nome']}: {short_err(e)}")
+    allit.sort(key=lambda i: -(i["data"] or 0))
+    # alterna le fonti tra i primi articoli, per non avere 4 notizie dello stesso sito
+    picked, seen = [], {}
+    for it in allit:
+        if seen.get(it["fonte"], 0) < 3:
+            picked.append(it)
+            seen[it["fonte"]] = seen.get(it["fonte"], 0) + 1
+        if len(picked) >= 12:
+            break
+    if errs and not picked:
+        raise RuntimeError("; ".join(errs))
+    set_source("rss", {"articoli": picked, "fonti": [f["nome"] for f in feeds], "errori": errs})
+
+
+# ----------------------------------------------------------------- hetzner
+def collect_hetzner():
+    tok = secret("hetzner_token")
+    if not tok:
+        set_source("hetzner", {"configurato": False})
+        return
+    r = http_get(CFG.get("hetzner", {}).get("api", "https://api.hetzner.com/v1").rstrip("/") + "/storage_boxes", headers={"Authorization": f"Bearer {tok}"}, timeout=12)
+    boxes = r.get("storage_boxes") or []
+    if not boxes:
+        raise RuntimeError("nessuno Storage Box trovato con questo token")
+    want = CFG.get("hetzner", {}).get("nome")
+    b = next((x for x in boxes if want and x.get("name") == want), boxes[0])
+    st = b.get("stats") or {}
+    tot = (b.get("storage_box_type") or {}).get("size") or CFG.get("hetzner", {}).get("totale_gb", 1000) * 1e9
+    set_source("hetzner", {"configurato": True, "nome": b.get("name"), "usato": st.get("size"),
+                           "dati": st.get("size_data"), "snapshot": st.get("size_snapshots"), "totale": tot})
+
+
+# -------------------------------------------------------------- dispositivi
+def ping(ip):
+    try:
+        r = subprocess.run(["ping", "-c", "1", "-W", "1", ip], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=3)
+        return r.returncode == 0
+    except Exception:
+        return None
+
+
+def self_info(disk_path=None):
+    """Salute di questo dispositivo (Raspberry Pi o Linux): temperatura, RAM, disco, alimentazione."""
+    out = {}
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp") as f:
+            out["temp"] = round(int(f.read().strip()) / 1000)
+    except Exception:
+        pass
+    try:
+        mem = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                mem[k] = int(v.split()[0])
+        out["ram_tot_mb"] = mem["MemTotal"] // 1024
+        out["ram_libera_mb"] = mem.get("MemAvailable", mem["MemFree"]) // 1024
+    except Exception:
+        pass
+    try:  # la cartella del programma sta sulla microSD
+        st = os.statvfs(disk_path or BASE)
+        out["sd_tot_gb"] = round(st.f_blocks * st.f_frsize / 1e9, 1)
+        out["sd_libera_gb"] = round(st.f_bavail * st.f_frsize / 1e9, 1)
+    except Exception:
+        pass
+    try:  # bit 0 = tensione bassa adesso, bit 2 = rallentato adesso, bit 16 = tensione bassa da quando è acceso
+        with open("/sys/devices/platform/soc/soc:firmware/get_throttled") as f:
+            v = int(f.read().strip(), 16)
+        out["corrente_bassa"] = bool(v & 0x1)
+        out["rallentato"] = bool(v & 0x4)
+        out["corrente_bassa_prima"] = bool(v & 0x10000)
+    except Exception:
+        pass
+    try:
+        with open("/proc/uptime") as f:
+            out["acceso_da_s"] = int(float(f.read().split()[0]))
+    except Exception:
+        pass
+    return out
+
+
+def collect_devices():
+    out = []
+    for d in CFG.get("dispositivi", []):
+        item = {"id": d.get("id"), "nome": d["nome"], "descr": d.get("descr", ""), "wol": bool(d.get("mac"))}
+        if d.get("questo"):
+            item["online"] = True
+            item.update(self_info())
+        else:
+            item["online"] = ping(d["ip"])
+            if d.get("salute") and item["online"] is not False:
+                try:  # piccolo programma "salute" (extra/salute.py) installato su un altro dispositivo
+                    item.update(http_get(d["salute"], timeout=4))
+                    item["online"] = True
+                except Exception:
+                    pass
+        out.append(item)
+    set_source("dispositivi", {"lista": out})
+
+
+def wake(dev_id):
+    d = next((x for x in CFG.get("dispositivi", []) if x.get("id") == dev_id and x.get("mac")), None)
+    if not d:
+        raise ValueError("dispositivo sconosciuto")
+    mac = bytes.fromhex(d["mac"].replace(":", "").replace("-", ""))
+    pkt = b"\xff" * 6 + mac * 16
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    for addr in (CFG.get("rete", {}).get("broadcast", "255.255.255.255"), "255.255.255.255"):
+        try:
+            s.sendto(pkt, (addr, 9))
+        except OSError:
+            pass
+    s.close()
+    add_event(f"Accensione {d['nome']} inviata", "info")
+    save_state()
+
+
+# --------------------------------------------------------- riavvio delle app
+P.setdefault("riavvii", {})  # nome app TrueNAS -> ts ultimo riavvio
+
+
+def telegram(testo):
+    tok, chat = secret("telegram_token"), secret("telegram_chat_id")
+    if not tok or not chat:
+        return
+    try:
+        data = urllib.parse.urlencode({"chat_id": chat, "text": testo}).encode()
+        urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data),
+                               timeout=10, context=_CTX).read()
+    except Exception as e:
+        log("[telegram]", short_err(e))
+
+
+def app_by_truenas(name):
+    for g in CFG.get("app", []):
+        for a in g.get("app", []):
+            if a.get("truenas") == name:
+                return a
+    return None
+
+
+def restart_app(name, auto=False):
+    global _dirty
+    a = app_by_truenas(name)
+    if not a:
+        raise ValueError("app sconosciuta")
+    c = CFG.get("truenas", {})
+    with TrueNASWS(c.get("url", ""), tn_key()) as tn:
+        tn.call("app.redeploy", [name])
+    with LOCK:
+        P["riavvii"][name] = time.time()
+        _dirty = True
+    testo = f"{a['nome']} riavviato" + (" in automatico" if auto else "")
+    add_event(testo, "info")
+    save_state()
+    telegram(f"🔄 Hommet: {testo} perché non rispondeva." if auto else f"🔄 Hommet: {testo} dalla homescreen.")
+    threading.Timer(60, lambda: _wake.get("kuma") and _wake["kuma"].set()).start()
+
+
+def auto_restart_check():
+    cfg = CFG.get("riavvio_automatico", {})
+    if not cfg.get("attivo"):
+        return
+    wait = cfg.get("minuti", 5) * 60
+    mons = ((SOURCES.get("kuma") or {}).get("data") or {}).get("monitor", [])
+    for g in CFG.get("app", []):
+        for a in g.get("app", []):
+            if not a.get("truenas") or not a.get("monitor"):
+                continue
+            nm = lambda v: re.sub(r"[^a-z0-9]", "", v.lower())
+            m = next((x for x in mons if nm(a["monitor"]) in nm(x["nome"])), None)
+            if not m or m.get("stato") != 0 or not m.get("giu_da"):
+                continue
+            last = P["riavvii"].get(a["truenas"], 0)
+            if time.time() - m["giu_da"] >= wait and last < m["giu_da"]:  # un solo tentativo per guasto
+                log(f"riavvio automatico di {a['nome']}")
+                try:
+                    restart_app(a["truenas"], auto=True)
+                except Exception as e:
+                    with LOCK:
+                        P["riavvii"][a["truenas"]] = time.time()
+                    add_event(f"Riavvio automatico di {a['nome']} non riuscito", "errore")
+                    telegram(f"⚠️ Hommet: non sono riuscito a riavviare {a['nome']} ({short_err(e)}).")
+
+
+def collect_kuma_and_restart():
+    collect_kuma()
+    auto_restart_check()
+
+
+# --------------------------------------------------------------- scheduler
+JOBS = [
+    ("kuma", collect_kuma_and_restart, 30),
+    ("adguard", collect_adguard, 60),
+    ("dispositivi", collect_devices, 45),
+    ("truenas", collect_truenas, 60),
+    ("scrutiny", collect_scrutiny, 300),
+    ("paperless", collect_paperless, 300),
+    ("calendario", collect_calendar, 900),
+    ("rss", collect_rss, 1800),
+    ("hetzner", collect_hetzner, 3600),
+]
+_wake = {}
+
+
+def run_job(name, fn, every):
+    ev = threading.Event()
+    _wake[name] = ev
+    while True:
+        try:
+            fn()
+        except Exception as e:
+            set_source(name, err=short_err(e))
+            if os.environ.get("DEBUG"):
+                traceback.print_exc()
+        ev.wait(every)
+        ev.clear()
+
+
+def saver():
+    while True:
+        time.sleep(300)
+        try:
+            save_state()
+        except Exception as e:
+            log("salvataggio stato non riuscito:", e)
+
+
+# ------------------------------------------------------------------- pagina
+def build_payload():
+    hours = 24
+    strips = kuma_strips(hours)
+    with LOCK:
+        src = {k: dict(v) for k, v in SOURCES.items()}
+        eventi = list(P["eventi"][:12])
+    if src.get("kuma", {}).get("data"):
+        for m in src["kuma"]["data"]["monitor"]:
+            m["storia"] = strips.get(m["nome"], [None] * hours)
+    return {
+        "ora": now_rome().isoformat(timespec="seconds"),
+        "ts": time.time(),
+        "nome": CFG.get("nome", "Hommet"),
+        "persona": CFG.get("persona", ""),
+        "app": CFG.get("app", []),
+        "fonti": src,
+        "eventi": eventi,
+        "layout": load_json(LAYOUT_FILE, []),
+        "riavvio": {"attivo": bool(CFG.get("riavvio_automatico", {}).get("attivo")),
+                    "minuti": CFG.get("riavvio_automatico", {}).get("minuti", 5)},
+        "riavvii": dict(P["riavvii"]),
+        "attivi": active_widgets(),
+        "link_calendario": CFG.get("calendario", {}).get("link"),
+        "titolo_rss": CFG.get("rss_titolo"),
+    }
+
+
+def active_widgets():
+    """Widget da mostrare: solo quelli dei servizi configurati."""
+    cal = [c for c in (SEC.get("calendari_ical") or []) if c.get("url") and not str(c["url"]).startswith("INSERISCI")]
+    on = {
+        "adg": bool(CFG.get("adguard")),
+        "svc": bool(CFG.get("uptime_kuma", {}).get("url")),
+        "nas": bool(CFG.get("truenas", {}).get("url")),
+        "bak": bool(CFG.get("truenas", {}).get("url")),
+        "dev": bool(CFG.get("dispositivi")),
+        "act": True,
+        "cal": bool(cal),
+        "doc": bool(CFG.get("paperless", {}).get("url")),
+        "rss": bool(CFG.get("rss")),
+    }
+    return [k for k, v in on.items() if v]
+
+
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".ttf": "font/ttf", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".png": "image/png",
+        ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json"}
+
+
+# ------------------------------------------------------------ password pagina
+def page_password():
+    return os.environ.get("HOMMET_PASSWORD") or secret("password_pagina")
+
+
+def _cookie_key():
+    path = os.path.join(DATA_DIR, "chiave_sessione")
+    try:
+        with open(path, "rb") as f:
+            k = f.read()
+        if len(k) >= 32:
+            return k
+    except FileNotFoundError:
+        pass
+    k = os.urandom(32)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(k)
+    os.chmod(path, 0o600)
+    return k
+
+
+def session_token():
+    import hashlib
+    import hmac
+    pw = page_password() or ""
+    return hmac.new(_cookie_key(), b"hommet:" + hashlib.sha256(pw.encode()).digest(), "sha256").hexdigest()
+
+
+def is_logged_in(handler):
+    if not page_password():
+        return True
+    import hmac
+    from http.cookies import SimpleCookie
+    c = SimpleCookie(handler.headers.get("Cookie") or "")
+    v = c.get("hommet")
+    return bool(v) and hmac.compare_digest(v.value, session_token())
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Hommet"
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype, cache="no-store", cookie=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api/") and not is_logged_in(self):
+            return self._send(401, b'{"login":true}', "application/json")
+        if path == "/api/dati":
+            return self._send(200, json.dumps(build_payload()).encode(), "application/json")
+        if path == "/":
+            path = "/index.html"
+        full = os.path.normpath(os.path.join(STATIC_DIR, path.lstrip("/")))
+        if not full.startswith(STATIC_DIR) or not os.path.isfile(full):
+            return self._send(404, b"non trovato", "text/plain")
+        with open(full, "rb") as f:
+            body = f.read()
+        ext = os.path.splitext(full)[1]
+        cache = "public, max-age=604800" if ext == ".ttf" else "no-cache"
+        self._send(200, body, MIME.get(ext, "application/octet-stream"), cache)
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        if self.headers.get("X-Hommet") != "1":  # blocca richieste da altri siti
+            return self._send(403, b"vietato", "text/plain")
+        n = min(int(self.headers.get("Content-Length") or 0), 65536)
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            body = {}
+        if path == "/api/login":
+            import hmac
+            pw = page_password()
+            if pw and hmac.compare_digest(str(body.get("password", "")).encode(), pw.encode()):
+                return self._send(200, b'{"ok":true}', "application/json",
+                                  cookie=f"hommet={session_token()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+            time.sleep(1.5)  # rallenta chi prova a indovinare
+            return self._send(401, b'{"ok":false}', "application/json")
+        if not is_logged_in(self):
+            return self._send(401, b'{"login":true}', "application/json")
+        try:
+            if path == "/api/accendi":
+                wake(body.get("id"))
+                threading.Timer(20, lambda: _wake.get("dispositivi") and _wake["dispositivi"].set()).start()
+                return self._send(200, b'{"ok":true}', "application/json")
+            if path == "/api/riavvia":
+                restart_app(body.get("app"))
+                return self._send(200, b'{"ok":true}', "application/json")
+            if path == "/api/disposizione":
+                lay = body.get("disposizione")
+                if not isinstance(lay, list):
+                    raise ValueError("disposizione non valida")
+                clean = []
+                for x in lay:
+                    if isinstance(x, dict) and x.get("id") in WIDGET_IDS:
+                        clean.append({"id": x["id"], "w": x.get("w") if x.get("w") in (1, 2, 4) else 1,
+                                      "on": bool(x.get("on", True))})
+                os.makedirs(DATA_DIR, exist_ok=True)
+                with open(LAYOUT_FILE + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(clean, f)
+                os.replace(LAYOUT_FILE + ".tmp", LAYOUT_FILE)
+                return self._send(200, b'{"ok":true}', "application/json")
+            if path == "/api/aggiorna":
+                for ev in _wake.values():
+                    ev.set()
+                return self._send(200, b'{"ok":true}', "application/json")
+        except Exception as e:
+            return self._send(400, json.dumps({"ok": False, "errore": str(e)}).encode(), "application/json")
+        self._send(404, b"non trovato", "text/plain")
+
+
+def main():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    log(f"Hommet avviato sulla porta {PORT}")
+    if not SEC:
+        log("config/segreti.json mancante o vuoto: i servizi che richiedono chiavi non funzioneranno")
+    if not CFG:
+        log("ATTENZIONE: config/impostazioni.json mancante: copia config/impostazioni.esempio.json")
+    act = set(active_widgets())
+    needs = {"kuma": "svc" in act, "adguard": "adg" in act, "truenas": "nas" in act, "dispositivi": "dev" in act,
+             "scrutiny": bool(CFG.get("scrutiny", {}).get("url")), "paperless": "doc" in act,
+             "calendario": "cal" in act, "rss": "rss" in act, "hetzner": bool(secret("hetzner_token"))}
+    for name, fn, every in JOBS:
+        if not needs.get(name, True):
+            continue  # servizio non configurato: niente richieste inutili
+        threading.Thread(target=run_job, args=(name, fn, every), daemon=True).start()
+    if page_password():
+        log("Pagina protetta da password")
+    else:
+        log("ATTENZIONE: pagina SENZA password (imposta HOMMET_PASSWORD o password_pagina)")
+    threading.Thread(target=saver, daemon=True).start()
+    import signal
+
+    def _stop(*_):
+        save_state(force=True)
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, _stop)
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    try:
+        srv.serve_forever()
+    finally:
+        save_state(force=True)
+
+
+if __name__ == "__main__":
+    main()

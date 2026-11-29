@@ -1,0 +1,12 @@
+services:
+  hommet:
+    build: .
+    container_name: hommet
+    restart: unless-stopped
+    network_mode: host          # needed for Wake-on-LAN and ping / serve per Wake-on-LAN e ping
+    environment:
+      - PORT=8080
+      # - HOMMET_PASSWORD=change-me   # optional page password / password della pagina (facoltativa)
+    volumes:
+      - ./config:/app/config
+      - ./data:/app/data
