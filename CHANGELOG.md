@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4
+- **Pi-hole** (v5 and v6) in the ads widget, alone or together with AdGuard Home.
+- **Proxmox VE** widget: nodes (CPU, RAM, disk) and VMs/containers.
+- **Home Assistant** widget: the entities you pick, or a summary (lights on, people at home).
+- **Custom widgets**: show values from any address that answers in JSON; **Test** lists the available paths.
+
 ## 0.3
 - Config files are now `config/settings.json` and `config/secrets.json` with English keys (old `impostazioni.json` / `segreti.json` are still read and converted on the next save).
 - English is the default language; the browser language is used on first run.

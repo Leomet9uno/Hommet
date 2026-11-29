@@ -24,7 +24,7 @@ Available in **English** and **Italian**. Everything is set up **from the browse
 | Widget | Source | What you see |
 |---|---|---|
 | Status | all of the below | One-line verdict + services, backups, ad blocking |
-| Ads blocked | AdGuard Home (one or more) | Blocked requests in 24 h, hourly chart, top blocked domains |
+| Ads blocked | AdGuard Home and/or Pi-hole v5/v6 (one or more) | Blocked requests in 24 h, hourly chart, top blocked domains |
 | Services | Uptime Kuma (status page) | 24-hour history for each monitor |
 | NAS | TrueNAS (25.04+) + Scrutiny | Used space, disk temperatures, alerts (translated) |
 | Backups | TrueNAS Cloud Sync tasks (+ Hetzner Storage Box) | Last runs, history, cloud space used |
@@ -33,6 +33,9 @@ Available in **English** and **Italian**. Everything is set up **from the browse
 | Appointments | any calendar with an iCal link (Google, Apple, Outlook…) | Upcoming events |
 | Documents | Paperless-ngx | Latest documents with tags |
 | News | any RSS/Atom feed | Latest articles with images |
+| Proxmox | Proxmox VE (API token) | CPU/RAM/disk of each node, VMs and containers running or off |
+| Home Assistant | Home Assistant (long-lived token) | The sensors and states you pick, or lights on and people at home |
+| Custom widgets | **any address that answers in JSON** | The values you pick, with your labels and units |
 
 App icons come from the excellent [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons).
 
@@ -81,7 +84,22 @@ You can still edit these files by hand if you prefer (see `config/settings.examp
 - **AdGuard Home**: the username and password you use to log in.
 - **Calendar**: Google Calendar → calendar settings → *Secret address in iCal format*. Apple and Outlook have a similar "publish/share" link.
 - **Hetzner Storage Box**: Hetzner Console → your project → *Security → API tokens* → **Read** permission.
+- **Pi-hole**: v6 → an *app password* (Settings → Web interface / API); v5 → the API token (Settings → API).
+- **Proxmox VE**: *Datacenter → Permissions → API Tokens*, create a token and give it the **PVEAuditor** role on `/`; paste it as `user@realm!name=secret`.
+- **Home Assistant**: your profile → *Security → Long-lived access tokens*. Entities are ids like `sensor.living_room_temperature`.
 - **Telegram** (optional, restart notifications): bot token from @BotFather and your chat id.
+
+### Custom widgets (any JSON)
+
+If a service isn't supported yet, you can still show it: turn on **Custom widget**, paste an address that answers in JSON (many self-hosted apps have one) and press **Test** with no fields. Hommet lists the available paths, for example:
+
+```
+connected · available paths: station (garden), data.0.temp (18.4), data.0.hum (62), battery (87)
+```
+
+Add a field for each value you want: a label, the path (`data.0.temp`) and an optional unit (`°C`). The first field becomes the big number. If the address needs a key, set the header name (default `Authorization`) and its value (e.g. `Bearer abc123`): the value is stored with the other secrets.
+
+Want a widget for everyone? Open an issue with the service's API and an example response.
 
 ### Health of a second Raspberry Pi
 
@@ -102,6 +120,16 @@ Then, in ⚙ → Apps and devices, set that device's **Health agent** to `http:/
 - Until the first setup is saved, the setup page is open to anyone on your network: complete it right after installing.
 - `secrets.json` and the `data` folder are ignored by git: never upload them.
 - Give TrueNAS a **dedicated, limited user**, not your admin account.
+
+## Access from outside home
+
+Hommet uses plain `http` and is made for your home network, so **don't open a port on your router for it**. To use it away from home, reach your home network through a VPN. The easiest way is [Tailscale](https://tailscale.com) (free for personal use):
+
+1. Install Tailscale on the server running Hommet and on your phone/laptop, logged in with the same account.
+2. Open `http://<tailscale-ip-of-the-server>:8080` (find the IP in the Tailscale app). It works the same at home and outside.
+3. Optional: turn on **MagicDNS** to use a name instead of the IP, e.g. `http://raspberrypi:8080`.
+
+If your services are only reachable through Tailscale, install it on the Hommet server too, so Hommet can reach them. WireGuard or any other VPN works just as well.
 
 ## Updating
 

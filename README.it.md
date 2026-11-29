@@ -24,7 +24,7 @@ Disponibile in **italiano** e **inglese**. Si configura tutto **dal browser**: n
 | Widget | Da dove prende i dati | Cosa vedi |
 |---|---|---|
 | Stato | tutti quelli sotto | Verdetto in una riga + servizi, backup, blocco pubblicità |
-| Pubblicità bloccate | AdGuard Home (uno o più) | Richieste bloccate in 24 ore, grafico per ora, siti più bloccati |
+| Pubblicità bloccate | AdGuard Home e/o Pi-hole v5/v6 (uno o più) | Richieste bloccate in 24 ore, grafico per ora, siti più bloccati |
 | Servizi | Uptime Kuma (pagina di stato) | Storico di 24 ore per ogni monitor |
 | NAS | TrueNAS (25.04 o più recente) + Scrutiny | Spazio usato, temperature dei dischi, allarmi (tradotti) |
 | Backup | attività Cloud Sync di TrueNAS (+ Hetzner Storage Box) | Ultime esecuzioni, storico, spazio usato nel cloud |
@@ -33,6 +33,9 @@ Disponibile in **italiano** e **inglese**. Si configura tutto **dal browser**: n
 | Appuntamenti | qualsiasi calendario con link iCal (Google, Apple, Outlook…) | Prossimi impegni |
 | Documenti | Paperless-ngx | Ultimi documenti con le etichette |
 | Notizie | qualsiasi feed RSS/Atom | Ultimi articoli con immagine |
+| Proxmox | Proxmox VE (token API) | CPU/RAM/disco di ogni nodo, VM e container accesi o spenti |
+| Home Assistant | Home Assistant (token a lunga durata) | I sensori e gli stati che scegli, oppure luci accese e persone in casa |
+| Widget fai da te | **qualsiasi indirizzo che risponde in JSON** | I valori che scegli, con le tue etichette e unità |
 
 Le icone delle app arrivano dall'ottimo progetto [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons).
 
@@ -80,7 +83,22 @@ Se preferisci puoi ancora modificare questi file a mano (trovi un esempio in `co
 - **AdGuard Home**: utente e password con cui entri.
 - **Calendario**: Google Calendar → impostazioni del calendario → *Indirizzo segreto in formato iCal*. Apple e Outlook hanno un link "pubblica/condividi" simile.
 - **Hetzner Storage Box**: Hetzner Console → il tuo progetto → *Sicurezza → Token API* → permesso **Lettura**.
+- **Pi-hole**: v6 → una *password per app* (Impostazioni → Web interface / API); v5 → il token API (Impostazioni → API).
+- **Proxmox VE**: *Datacenter → Permessi → Token API*, crea un token e dagli il ruolo **PVEAuditor** su `/`; incollalo come `utente@realm!nome=segreto`.
+- **Home Assistant**: il tuo profilo → *Sicurezza → Token di accesso a lunga durata*. Le entità sono nomi come `sensor.temperatura_soggiorno`.
 - **Telegram** (facoltativo, avvisi di riavvio): token del bot da @BotFather e il tuo chat id.
+
+### Widget fai da te (qualsiasi JSON)
+
+Se un servizio non è ancora supportato puoi mostrarlo lo stesso: accendi **Widget fai da te**, incolla un indirizzo che risponde in JSON (molte app self-hosted ne hanno uno) e premi **Prova** senza campi. Hommet ti elenca i percorsi disponibili, per esempio:
+
+```
+collegato · percorsi disponibili: station (garden), data.0.temp (18.4), data.0.hum (62), battery (87)
+```
+
+Aggiungi un campo per ogni valore che vuoi: etichetta, percorso (`data.0.temp`) e unità facoltativa (`°C`). Il primo campo diventa il numero grande. Se l'indirizzo chiede una chiave, imposta il nome dell'intestazione (di solito `Authorization`) e il suo valore (es. `Bearer abc123`): il valore viene salvato insieme agli altri segreti.
+
+Vuoi un widget per tutti? Apri una issue con l'API del servizio e un esempio di risposta.
 
 ### Salute di un secondo Raspberry Pi
 
@@ -107,6 +125,16 @@ Poi, in ⚙ → App e dispositivi, scrivi in **Agente salute** di quel dispositi
 - Finché non salvi la prima configurazione, la pagina di configurazione è aperta a chiunque sia nella tua rete: completala subito dopo l'installazione.
 - `secrets.json` e la cartella `data` sono esclusi da git: non caricarli mai.
 - Per TrueNAS usa un **utente dedicato con permessi limitati**, non l'amministratore.
+
+## Accesso da fuori casa
+
+Hommet usa `http` semplice ed è pensato per la rete di casa, quindi **non aprire porte sul router per lui**. Per usarlo fuori casa, entra nella rete di casa con una VPN. Il modo più semplice è [Tailscale](https://tailscale.com) (gratuito per uso personale):
+
+1. Installa Tailscale sul server dove gira Hommet e sul telefono o portatile, con lo stesso account.
+2. Apri `http://<ip-tailscale-del-server>:8080` (l'IP lo trovi nell'app Tailscale). Funziona uguale in casa e fuori.
+3. Facoltativo: attiva **MagicDNS** per usare un nome invece dell'IP, es. `http://raspberrypi:8080`.
+
+Se i tuoi servizi sono raggiungibili solo tramite Tailscale, installalo anche sul server di Hommet, così Hommet riesce a raggiungerli. Vanno bene anche WireGuard o qualsiasi altra VPN.
 
 ## Aggiornare
 

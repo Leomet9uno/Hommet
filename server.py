@@ -36,7 +36,8 @@ STATIC_DIR = os.path.join(BASE, "static")
 PORT = int(os.environ.get("PORT", "8080"))
 STATE_FILE = os.path.join(DATA_DIR, "stato.json")
 LAYOUT_FILE = os.path.join(DATA_DIR, "disposizione.json")
-WIDGET_IDS = {"adg", "svc", "nas", "dev", "bak", "act", "cal", "doc", "rss"}
+WIDGET_IDS = {"adg", "svc", "nas", "dev", "bak", "act", "cal", "doc", "rss", "pve", "ha"}
+CUSTOM_ID = re.compile(r"c\d{1,3}")  # widget fai da te / custom widgets: c1, c2, ...
 
 
 def log(*a):
@@ -66,6 +67,9 @@ KEYS_IT_EN = {
     "questo": "this_server", "salute": "health_agent", "totale_gb": "total_gb", "lingua": "language",
     "colore": "color", "password_pagina": "page_password", "truenas_chiave_api": "truenas_api_key",
     "calendari_ical": "ical_calendars",
+    # 0.4: widget fai da te / custom widgets
+    "campi": "fields", "etichetta": "label", "percorso": "path", "unita": "unit",
+    "token_segreto": "token_secret", "intestazione": "header",
 }
 KEYS_EN_IT = {v: k for k, v in KEYS_IT_EN.items()}
 
@@ -152,13 +156,19 @@ _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa (es. TrueNAS)
 
 
-def http_get(url, headers=None, timeout=8, as_json=True, auth=None):
-    h = {"User-Agent": "Hommet/0.3", "Accept": "*/*"}
+VERSION = "0.4"
+
+
+def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None):
+    h = {"User-Agent": f"Hommet/{VERSION}", "Accept": "*/*"}
     if headers:
         h.update(headers)
     if auth:
         h["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
-    req = urllib.request.Request(url, headers=h)
+    if data is not None and not isinstance(data, bytes):
+        data = json.dumps(data).encode()
+        h.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, headers=h, data=data, method=method)
     with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
         body = r.read()
     return json.loads(body) if as_json else body
@@ -956,6 +966,238 @@ def collect_hetzner():
                            "dati": st.get("size_data"), "snapshot": st.get("size_snapshots"), "totale": tot})
 
 
+# ------------------------------------------------------------------ Pi-hole
+_PH_SID = {}  # (url, password) -> sid (Pi-hole v6 ha poche sessioni: le riusiamo / few sessions: reuse them)
+
+
+def _ph_v6(url, pw, path, fresh=False):
+    """Richiesta all'API di Pi-hole v6 con sessione riutilizzata."""
+    key = (url, pw or "")
+    sid = None if fresh else _PH_SID.get(key)
+    if sid is None and (fresh or key not in _PH_SID):
+        a = http_get(f"{url}/api/auth", data={"password": pw or ""}, timeout=8)
+        sess = a.get("session") or {}
+        if not sess.get("valid"):
+            raise RuntimeError(L("password di Pi-hole rifiutata", "Pi-hole password rejected"))
+        sid = sess.get("sid")
+        _PH_SID[key] = sid
+    try:
+        return http_get(f"{url}{path}", headers={"X-FTL-SID": sid} if sid else None)
+    except urllib.error.HTTPError as e:
+        if e.code == 401 and not fresh:
+            _PH_SID.pop(key, None)
+            return _ph_v6(url, pw, path, fresh=True)
+        raise
+
+
+def _hours24(points):
+    """[(ts, totale, bloccate)] -> due liste di 24 ore, l'ultima è l'ora attuale."""
+    q, b, now = [0] * 24, [0] * 24, time.time()
+    cur = int(now // 3600)
+    for ts, tot, blk in points:
+        i = 23 - (cur - int(ts // 3600))
+        if 0 <= i < 24:
+            q[i] += tot or 0
+            b[i] += blk or 0
+    return q, b
+
+
+def pihole_stats(inst, pw):
+    url = inst["url"].rstrip("/")
+    try:  # Pi-hole v6
+        s = _ph_v6(url, pw, "/api/stats/summary")
+        qs = s.get("queries") or {}
+        try:
+            h = _ph_v6(url, pw, "/api/history").get("history") or []
+            q, b = _hours24([(x.get("timestamp", 0), x.get("total"), x.get("blocked")) for x in h])
+        except Exception:
+            q, b = [], []
+        try:
+            top = _ph_v6(url, pw, "/api/stats/top_domains?blocked=true&count=10").get("domains") or []
+            top = [[d.get("domain"), d.get("count", 0)] for d in top]
+        except Exception:
+            top = []
+        return {"richieste": qs.get("total", 0), "bloccate": qs.get("blocked", 0), "ore_richieste": q,
+                "ore_bloccate": b, "top_bloccati": top, "versione": 6}
+    except urllib.error.HTTPError as e:
+        if e.code not in (404, 405):
+            raise
+    # Pi-hole v5: la "password" è il token API (Impostazioni → API)
+    base = f"{url}/admin/api.php"
+    auth = f"&auth={urllib.parse.quote(pw or '')}"
+    s = http_get(f"{base}?summaryRaw{auth}")
+    if not isinstance(s, dict) or "dns_queries_today" not in s:
+        raise RuntimeError(L("token API di Pi-hole rifiutato", "Pi-hole API token rejected"))
+    q, b = [], []
+    try:
+        o = http_get(f"{base}?overTimeData10mins{auth}")
+        dq, da = o.get("domains_over_time") or {}, o.get("ads_over_time") or {}
+        q, b = _hours24([(int(t), v, da.get(t, 0)) for t, v in dq.items()])
+    except Exception:
+        pass
+    top = []
+    try:
+        top = [[k, v] for k, v in (http_get(f"{base}?topItems=10{auth}").get("top_ads") or {}).items()]
+    except Exception:
+        pass
+    return {"richieste": s.get("dns_queries_today", 0), "bloccate": s.get("ads_blocked_today", 0),
+            "ore_richieste": q, "ore_bloccate": b, "top_bloccati": top, "versione": 5}
+
+
+def collect_pihole():
+    out = []
+    for inst in CFG.get("pihole", []):
+        try:
+            d = pihole_stats(inst, secret(inst.get("password_segreta", "")))
+            out.append({"nome": inst.get("nome") or "Pi-hole", "ok": True, "tipo": "Pi-hole", "latenza_ms": None, **d})
+        except Exception as e:
+            out.append({"nome": inst.get("nome") or "Pi-hole", "ok": False, "tipo": "Pi-hole", "err": short_err(e)})
+    if out and not any(i["ok"] for i in out):
+        set_source("pihole", {"istanze": out}, err=L("nessun Pi-hole raggiungibile", "no Pi-hole reachable"))
+    else:
+        set_source("pihole", {"istanze": out})
+
+
+# ------------------------------------------------------------------ Proxmox
+def proxmox_resources(url, token):
+    if not token:
+        raise RuntimeError(L("manca il token API di Proxmox", "Proxmox API token missing"))
+    tok = token if token.startswith("PVEAPIToken") else "PVEAPIToken=" + token
+    return http_get(f"{url.rstrip('/')}/api2/json/cluster/resources", headers={"Authorization": tok}).get("data") or []
+
+
+def collect_proxmox():
+    res = proxmox_resources(CFG.get("proxmox", {}).get("url", ""), secret("proxmox_token"))
+    nodi, guest = [], []
+    for r in res:
+        if r.get("type") == "node":
+            nodi.append({"nome": r.get("node"), "online": r.get("status") == "online", "cpu": r.get("cpu"),
+                         "ram": r.get("mem"), "ram_tot": r.get("maxmem"), "disco": r.get("disk"),
+                         "disco_tot": r.get("maxdisk"), "acceso_da": r.get("uptime")})
+        elif r.get("type") in ("qemu", "lxc") and not r.get("template"):
+            guest.append({"nome": r.get("name") or str(r.get("vmid")), "id": r.get("vmid"),
+                          "tipo": "VM" if r.get("type") == "qemu" else "CT", "nodo": r.get("node"),
+                          "acceso": r.get("status") == "running", "cpu": r.get("cpu"),
+                          "ram": r.get("mem"), "ram_tot": r.get("maxmem"), "acceso_da": r.get("uptime")})
+    nodi.sort(key=lambda n: n["nome"] or "")
+    guest.sort(key=lambda g: (not g["acceso"], -(g["cpu"] or 0), g["nome"].lower()))
+    set_source("proxmox", {"nodi": nodi, "guest": guest})
+
+
+# ----------------------------------------------------------- Home Assistant
+def _ha(path, url=None, token=None):
+    c = CFG.get("home_assistant", {})
+    tok = token or secret("home_assistant_token")
+    if not tok:
+        raise RuntimeError(L("manca il token di Home Assistant", "Home Assistant token missing"))
+    return http_get(f"{(url or c.get('url', '')).rstrip('/')}{path}", headers={"Authorization": f"Bearer {tok}"})
+
+
+def _ha_item(s):
+    a = s.get("attributes") or {}
+    return {"id": s.get("entity_id"), "nome": a.get("friendly_name") or s.get("entity_id"),
+            "stato": s.get("state"), "unita": a.get("unit_of_measurement") or "", "classe": a.get("device_class") or ""}
+
+
+def collect_ha():
+    ents = [e for e in CFG.get("home_assistant", {}).get("entities", []) if isinstance(e, str) and e.strip()]
+    if ents:
+        out = []
+        for e in ents[:16]:
+            try:
+                out.append(_ha_item(_ha(f"/api/states/{urllib.parse.quote(e.strip())}")))
+            except urllib.error.HTTPError as err:
+                if err.code != 404:
+                    raise
+                out.append({"id": e, "nome": e, "stato": None, "unita": "", "classe": "", "manca": True})
+        set_source("homeassistant", {"entita": out})
+        return
+    # nessuna entità scelta: un riepilogo / no entities chosen: a summary
+    states = _ha("/api/states")
+    dom = lambda s: s.get("entity_id", "").split(".")[0]
+    luci = [_ha_item(s)["nome"] for s in states if dom(s) == "light" and s.get("state") == "on"]
+    persone = [(_ha_item(s)["nome"], s.get("state")) for s in states if dom(s) == "person"]
+    set_source("homeassistant", {"riepilogo": {
+        "luci": luci, "persone_casa": [p for p, st in persone if st == "home"], "persone": len(persone),
+        "accesi": sum(1 for s in states if dom(s) in ("switch", "fan", "media_player") and s.get("state") in ("on", "playing")),
+        "non_disponibili": sum(1 for s in states if s.get("state") == "unavailable"), "totale": len(states)}})
+
+
+# --------------------------------------------------- widget fai da te / custom
+def json_path(obj, path):
+    """Valore in un JSON da un percorso tipo "data.0.temperature"."""
+    cur = obj
+    for k in [p for p in str(path or "").replace("[", ".").replace("]", "").split(".") if p != ""]:
+        if isinstance(cur, list):
+            try:
+                cur = cur[int(k)]
+            except (ValueError, IndexError):
+                return None
+        elif isinstance(cur, dict):
+            if k not in cur:
+                return None
+            cur = cur[k]
+        else:
+            return None
+    return cur
+
+
+def json_paths(obj, prefix="", out=None, depth=0):
+    """Elenco dei percorsi con un valore semplice (per aiutare a scegliere i campi)."""
+    out = [] if out is None else out
+    if len(out) >= 40 or depth > 5:
+        return out
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            json_paths(v, f"{prefix}.{k}" if prefix else str(k), out, depth + 1)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj[:3]):
+            json_paths(v, f"{prefix}.{i}" if prefix else str(i), out, depth + 1)
+    else:
+        out.append((prefix, obj))
+    return out
+
+
+def custom_fetch(c, token=None):
+    url = str(c.get("url") or "")
+    if not url.startswith(("http://", "https://")):
+        raise RuntimeError(L("indirizzo non valido", "invalid address"))
+    tok = token if token is not None else secret(c.get("token_segreto", ""))
+    h = {"Accept": "application/json"}
+    if tok:
+        h[c.get("intestazione") or "Authorization"] = tok
+    return http_get(url, headers=h, timeout=10)
+
+
+def _scalar(v):
+    if isinstance(v, (dict, list)):
+        return json.dumps(v, ensure_ascii=False)[:80]
+    return v
+
+
+def custom_values(c, data):
+    campi = [f for f in c.get("campi") or [] if f.get("percorso")]
+    if not campi:  # nessun campo scelto: i primi valori semplici / first simple values
+        return [{"etichetta": p, "valore": v, "unita": ""} for p, v in json_paths(data)[:6]]
+    return [{"etichetta": f.get("etichetta") or f["percorso"], "valore": _scalar(json_path(data, f["percorso"])),
+             "unita": f.get("unita") or ""} for f in campi[:12]]
+
+
+def collect_custom():
+    out = {}
+    for c in CFG.get("custom", []):
+        cid = c.get("id")
+        if not cid:
+            continue
+        try:
+            out[cid] = {"ok": True, "valori": custom_values(c, custom_fetch(c)), "at": time.time()}
+        except Exception as e:
+            prev = ((SOURCES.get("custom") or {}).get("data") or {}).get(cid) or {}
+            out[cid] = {"ok": False, "err": short_err(e), "valori": prev.get("valori"), "at": prev.get("at")}
+            log(f"[custom {cid}] {short_err(e)}")
+    set_source("custom", out)
+
+
 # -------------------------------------------------------------- dispositivi
 def ping(ip):
     try:
@@ -1128,6 +1370,10 @@ JOBS = [
     ("calendario", collect_calendar, 900),
     ("rss", collect_rss, 1800),
     ("hetzner", collect_hetzner, 3600),
+    ("pihole", collect_pihole, 60),
+    ("proxmox", collect_proxmox, 60),
+    ("homeassistant", collect_ha, 60),
+    ("custom", collect_custom, 120),
 ]
 _wake = {}
 
@@ -1184,6 +1430,12 @@ def build_payload():
         "link_uptime": _link("uptime_kuma", "uptime"),
         "link_adguard": _link("adguard", "adguard"),
         "link_paperless": _link("paperless", "paperless"),
+        "link_pihole": _link("pihole", "pihole"),
+        "link_proxmox": _link("proxmox", "proxmox"),
+        "link_homeassistant": _link("home_assistant", "homeassistant"),
+        "custom": [{"id": c["id"], "nome": c.get("nome") or L("Widget", "Widget"), "link": c.get("link")}
+                   for c in CFG.get("custom", []) if c.get("id")],
+        "versione": VERSION,
         "link_calendario": CFG.get("calendario", {}).get("link"),
         "titolo_rss": CFG.get("rss_titolo"),
     }
@@ -1210,7 +1462,9 @@ def active_widgets():
     """Widget da mostrare: solo quelli dei servizi configurati."""
     cal = [c for c in (SEC.get("calendari_ical") or []) if c.get("url") and not str(c["url"]).startswith(("INSERISCI", "PASTE_HERE"))]
     on = {
-        "adg": bool(CFG.get("adguard")),
+        "adg": bool(CFG.get("adguard") or CFG.get("pihole")),
+        "pve": bool(CFG.get("proxmox", {}).get("url")),
+        "ha": bool(CFG.get("home_assistant", {}).get("url")),
         "svc": bool(CFG.get("uptime_kuma", {}).get("url")),
         "nas": bool(CFG.get("truenas", {}).get("url")),
         "bak": bool(CFG.get("truenas", {}).get("url")),
@@ -1221,7 +1475,7 @@ def active_widgets():
         "rss": bool(CFG.get("rss")),
         "scr": bool(CFG.get("scrutiny", {}).get("url")),  # non è un widget: serve al riquadro NAS
     }
-    return [k for k, v in on.items() if v]
+    return [k for k, v in on.items() if v] + [c["id"] for c in CFG.get("custom", []) if c.get("id")]
 
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -1233,7 +1487,7 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
 CFG_FILE = os.path.join(CFG_DIR, "settings.json")
 SEC_FILE = os.path.join(CFG_DIR, "secrets.json")
 SECRET_KEYS = ["password_pagina", "truenas_chiave_api", "paperless_token", "hetzner_token",
-               "telegram_token", "telegram_chat_id"]
+               "telegram_token", "telegram_chat_id", "proxmox_token", "home_assistant_token"]
 
 
 def first_run():
@@ -1245,6 +1499,10 @@ def config_view():
     keys = set(SECRET_KEYS)
     for a in CFG.get("adguard", []):
         keys.update([a.get("utente_segreto", ""), a.get("password_segreta", "")])
+    for a in CFG.get("pihole", []):
+        keys.add(a.get("password_segreta", ""))
+    for c in CFG.get("custom", []):
+        keys.add(c.get("token_segreto", ""))
     keys.discard("")
     present = {k: bool(secret(k)) for k in keys}
     cals = [{"nome": c.get("nome", ""), "colore": c.get("colore", "#5B8CFF"),
@@ -1338,6 +1596,49 @@ def test_service(kind, c, sec):
     if kind == "hetzner":
         r = http_get("https://api.hetzner.com/v1/storage_boxes", headers={"Authorization": f"Bearer {gs('hetzner_token')}"}, timeout=12)
         return L(f"collegato · {len(r.get('storage_boxes') or [])} Storage Box", f"connected · {len(r.get('storage_boxes') or [])} Storage Box(es)")
+    if kind == "pihole":
+        pw = c.get("password") or gs(c.get("password_segreta", "")) or ""
+        d = pihole_stats(c, pw)
+        return L(f"collegato · Pi-hole v{d['versione']}, " + f"{d['richieste']:,} richieste".replace(",", "."),
+                 f"connected · Pi-hole v{d['versione']}, {d['richieste']:,} queries")
+    if kind == "proxmox":
+        res = proxmox_resources(url, gs("proxmox_token"))
+        n = sum(1 for r in res if r.get("type") == "node")
+        g = sum(1 for r in res if r.get("type") in ("qemu", "lxc") and not r.get("template"))
+        return L(f"collegato · {n} nodi, {g} VM/container", f"connected · {n} node(s), {g} VMs/containers")
+    if kind == "home_assistant":
+        info = _ha("/api/config", url=url, token=gs("home_assistant_token"))
+        missing = []
+        for e in [x for x in (c.get("entities") or []) if isinstance(x, str) and x.strip()][:16]:
+            try:
+                _ha(f"/api/states/{urllib.parse.quote(e.strip())}", url=url, token=gs("home_assistant_token"))
+            except urllib.error.HTTPError as err:
+                if err.code == 404:
+                    missing.append(e.strip())
+                else:
+                    raise
+        msg = L(f"collegato · {info.get('location_name', 'Home Assistant')} {info.get('version', '')}",
+                f"connected · {info.get('location_name', 'Home Assistant')} {info.get('version', '')}")
+        if missing:
+            raise RuntimeError(L(f"collegato, ma queste entità non esistono: {', '.join(missing)}",
+                                 f"connected, but these entities don't exist: {', '.join(missing)}"))
+        return msg
+    if kind == "custom":
+        tok = c.get("token")
+        if tok is None or tok == "":
+            tok = gs(c.get("token_segreto", "")) or ""
+        data = custom_fetch(c, tok)
+        if any(f.get("percorso") for f in c.get("campi") or []):
+            vals = custom_values(c, data)
+            missing = [v["etichetta"] for v in vals if v["valore"] is None]
+            shown = ", ".join(f"{v['etichetta']} = {v['valore']}{v['unita']}" for v in vals if v["valore"] is not None)
+            if missing:
+                raise RuntimeError(L(f"collegato, ma non trovo: {', '.join(missing)}. Percorsi disponibili: ",
+                                     f"connected, but can't find: {', '.join(missing)}. Available paths: ")
+                                   + ", ".join(p for p, _ in json_paths(data)[:15]))
+            return L("collegato · ", "connected · ") + shown
+        return L("collegato · percorsi disponibili: ", "connected · available paths: ") + \
+            ", ".join(f"{p} ({str(_scalar(v))[:20]})" for p, v in json_paths(data)[:15])
     if kind == "ping":
         ok = ping(c.get("ip") or "")
         if not ok:
@@ -1465,7 +1766,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("disposizione non valida")
                 clean = []
                 for x in lay:
-                    if isinstance(x, dict) and x.get("id") in WIDGET_IDS:
+                    if isinstance(x, dict) and (x.get("id") in WIDGET_IDS or CUSTOM_ID.fullmatch(str(x.get("id")))):
                         clean.append({"id": x["id"], "w": x.get("w") if x.get("w") in (1, 2, 4) else 1,
                                       "on": bool(x.get("on", True))})
                 os.makedirs(DATA_DIR, exist_ok=True)
@@ -1490,9 +1791,11 @@ def main():
     if not CFG:
         log(L("Prima configurazione: apri la pagina nel browser", "First setup: open the page in your browser"))
     act = set(active_widgets())
-    needs = {"kuma": "svc" in act, "adguard": "adg" in act, "truenas": "nas" in act, "dispositivi": "dev" in act,
+    needs = {"kuma": "svc" in act, "adguard": bool(CFG.get("adguard")), "truenas": "nas" in act, "dispositivi": "dev" in act,
              "scrutiny": bool(CFG.get("scrutiny", {}).get("url")), "paperless": "doc" in act,
-             "calendario": "cal" in act, "rss": "rss" in act, "hetzner": bool(secret("hetzner_token"))}
+             "calendario": "cal" in act, "rss": "rss" in act, "hetzner": bool(secret("hetzner_token")),
+             "pihole": bool(CFG.get("pihole")), "proxmox": "pve" in act, "homeassistant": "ha" in act,
+             "custom": bool(CFG.get("custom"))}
     for name, fn, every in JOBS:
         if not needs.get(name, True):
             continue  # servizio non configurato: niente richieste inutili
