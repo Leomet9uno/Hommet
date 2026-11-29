@@ -92,6 +92,12 @@ sudo cp salute.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now salute
 ```
 
+## ☕ Supporta il progetto
+
+Hommet è gratuito e open source. Se ti è utile, puoi offrirmi un caffè:
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Supporta%20Hommet-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/leomet)
+
 Poi, in ⚙ → App e dispositivi, scrivi in **Agente salute** di quel dispositivo `http://<ip-del-dispositivo>:9101/`.
 
 ## Sicurezza
