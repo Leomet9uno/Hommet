@@ -156,7 +156,7 @@ _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa (es. TrueNAS)
 
 
-VERSION = "0.4"
+VERSION = "0.4.1"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None):
@@ -486,18 +486,22 @@ _ALERTS = [  # (classe TrueNAS o testo inglese, italiano, english short), "updat
     (r"SMART|smartd", "Un disco segnala un problema (SMART)", "A disk reports a problem (SMART)", False),
     (r"NTPHealthCheck|NTP", "Orologio del NAS non sincronizzato", "NAS clock not in sync", False),
     (r"SSL|certificate", "Certificato in scadenza", "Certificate expiring", False),
+    (r"deprecated REST API|RESTAPIUsage|ApiDeprecat", "Qualcosa usa ancora la vecchia API REST di TrueNAS",
+     "Something still uses the old TrueNAS REST API", True),
 ]
 
 
 def tn_alert(a):
     """Allarme TrueNAS in parole semplici; lieve = solo informativo (es. aggiornamenti)."""
-    orig = (a.get("formatted") or a.get("text") or "")[:200]
+    orig = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", a.get("formatted") or a.get("text") or "")).strip()
+    if len(orig) > 160:  # taglia a fine parola / cut at a word boundary
+        orig = orig[:160].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
     key = f"{a.get('klass', '')} {orig}"
     hit = next((x for x in _ALERTS if re.search(x[0], key, re.I)), None)
     testo = L(hit[1], hit[2]) if hit else orig
     lvl = (a.get("level") or "").upper()
     lieve = lvl in ("INFO", "NOTICE") or bool(hit and hit[3])
-    return {"livello": lvl, "testo": testo, "originale": orig, "lieve": lieve, "aggiornamento": bool(hit and hit[3])}
+    return {"livello": lvl, "testo": testo, "originale": orig, "lieve": lieve, "aggiornamento": bool(hit and hit[3] and "update" in hit[2].lower())}
 
 
 def collect_truenas():

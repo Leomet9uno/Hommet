@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1
+- TrueNAS alerts: HTML tags removed and long texts cut at a word; the "deprecated REST API" alert is translated and shown as a notice.
+
 ## 0.4
 - **Pi-hole** (v5 and v6) in the ads widget, alone or together with AdGuard Home.
 - **Proxmox VE** widget: nodes (CPU, RAM, disk) and VMs/containers.
