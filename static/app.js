@@ -148,7 +148,7 @@ function renderHero() {
   if (bakKo.length) extra.push(T(`Un backup non è riuscito: ${b(bakKo[0].nome)}.`, `A backup failed: ${b(bakKo[0].nome)}.`));
   const lc = x => x.charAt(0).toLowerCase() + x.slice(1);
   const gravi = tn ? tn.allarmi.filter(a => !a.lieve) : [];
-  if (gravi.length) extra.push(T(`TrueNAS segnala: ${b(lc(gravi[0].testo))}${gravi.length > 1 ? ` e altri ${gravi.length - 1}` : ""}.`, `TrueNAS reports: ${b(lc(gravi[0].testo))}${gravi.length > 1 ? ` and ${gravi.length - 1} more` : ""}.`));
+  if (gravi.length) extra.push(T(`TrueNAS segnala: ${b(lc(gravi[0].testo))}${gravi.length > 1 ? (gravi.length === 2 ? " e un altro" : ` e altri ${gravi.length - 1}`) : ""}.`, `TrueNAS reports: ${b(lc(gravi[0].testo))}${gravi.length > 1 ? ` and ${gravi.length - 1} more` : ""}.`));
   else if (nAll) extra.push(tn.allarmi[0].aggiornamento ? T(`C'è un ${esc(lc(tn.allarmi[0].testo))}.`, `${esc(tn.allarmi[0].testo)}.`) : T("C'è un avviso di TrueNAS.", "TrueNAS has a notice."));
   if (extra.length) msg += " " + extra.join(" ");
   if (down.length) {
@@ -289,7 +289,7 @@ function renderNas() {
   const disks = sc ? (sc.guasti ? `<span style="color:var(--coral-ink)">Scrutiny · ${nd(sc.guasti)} ${T("con problemi", "with problems")}</span>` : `Scrutiny · ${nd(sc.sani)} ${T("sani", "healthy")}`) : (isActive("scr") ? "Scrutiny · –" : "");
   const chips = sc && sc.dischi && sc.dischi.length ? `<div class="disks">${sc.dischi.map(x => `<span class="dk${x.stato ? " bad" : ""}" title="${esc(x.modello)}"><b>${esc(x.nome)}</b>${x.temp ? x.temp + "°" : "–"}</span>`).join("")}</div>` : "";
   const first = t.allarmi.find(a => !a.lieve) || t.allarmi[0];
-  const alarm = nA ? `<div class="alm${lievi ? " lieve" : ""}" title="${tip}">${lievi ? "↑" : "⚠"} ${esc(first.testo)}${nA > 1 ? ` <span>${T("e altri", "and")} ${nA - 1}${T("", " more")}</span>` : ""}</div>` : "";
+  const alarm = nA ? `<div class="alm${lievi ? " lieve" : ""}" title="${tip}">${lievi ? (first.aggiornamento ? "↑" : "ℹ") : "⚠"} ${esc(first.testo)}${nA > 1 ? ` <span>${nA === 2 ? T("e un altro", "and 1 more") : T(`e altri ${nA - 1}`, `and ${nA - 1} more`)}</span>` : ""}</div>` : "";
   return card("w-nas", esc(t.nome), right,
     `<div class="big serif">${used != null ? dec(used, 1) : "–"} <small>${T("TiB usati", "TiB used")}</small></div>
      <div class="t2">${T("su", "of")} ${tot != null ? dec(tot, 1) : "–"} TiB${t.stato_pool ? " · " + esc(t.stato_pool) : ""}</div>
