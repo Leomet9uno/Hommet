@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+- Edit mode shows the real sizes (S/M/L); the rows are filled only in the normal view.
+- Edit mode: the buttons sit on the right of the widget title, so the content is no longer pushed down and cut.
+
 ## 0.6
 - **No holes in the grid**: every row is filled, the free space goes to the widgets of that row.
 - **Shorter last row** when it has only light widgets (calendar, custom, Home Assistant).
