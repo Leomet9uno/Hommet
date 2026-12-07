@@ -552,6 +552,7 @@ const layout = () => (EDIT ? WORK : normLayout(D.layout && D.layout.length ? D.l
 // righe della griglia: ogni riga piena, lo spazio libero va ai riquadri della riga (niente buchi)
 // grid rows: every row full, free space goes to the widgets of that row (no holes)
 const LIGHT = id => id === "cal" || id === "ha" || /^c\d+$/.test(id); // riquadri con poco contenuto / light widgets
+const FILL_ROWS = true;
 function packRows(vis) {
   const mid = matchMedia("(min-width:900px) and (max-width:1250px)").matches; // qui le piccole sono larghe 2 / here small ones span 2
   const rows = [];
@@ -562,6 +563,9 @@ function packRows(vis) {
     row.push({ x, span: w }); used += w;
   });
   if (row.length) rows.push(row);
+  // pagina normale: si riempiono i buchi; in modifica misure vere (FILL_ROWS = false per misure sempre vere)
+  // normal view fills holes; edit mode shows real sizes (FILL_ROWS = false for real sizes everywhere)
+  if (EDIT || !FILL_ROWS) return rows;
   rows.forEach(r => {
     let free = 4 - r.reduce((a, c) => a + c.span, 0);
     for (let i = r.length - 1; free > 0; i = (i - 1 + r.length) % r.length) { r[i].span++; free--; }
@@ -585,7 +589,7 @@ function renderBento() {
       const tb = `<div class="edt"><span class="hdl" data-drag="${x.id}" title="${T("Trascina per spostare", "Drag to move")}">⠿</span><span class="sz">` +
         [[1, T("P", "S"), T("Piccola", "Small")], [2, "M", T("Media", "Medium")], [4, T("G", "L"), T("Grande", "Large")]].map(([n, l, t]) => `<button data-size="${x.id}:${n}" title="${t}" class="${n === x.w ? "sel" : ""}">${l}</button>`).join("") +
         `</span><button data-hide="${x.id}" title="${T("Nascondi", "Hide")}">✕</button></div>`;
-      const i = h.indexOf("</div>") + 6; // dopo il titolo del riquadro / after the widget title
+      const i = h.indexOf("</div>"); // nella riga del titolo, a destra / in the title row, on the right
       h = h.slice(0, i) + tb + h.slice(i);
     }
     return h;

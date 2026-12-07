@@ -576,7 +576,10 @@ html.free,html.free body{height:auto!important;overflow:auto!important}
 
 /* 0.6 — grafica / visual polish */
 /* pulsanti di modifica sotto il titolo, non sopra / edit buttons below the title, not over it */
-.bento.editing .edt{position:static;align-self:flex-start;width:max-content;max-width:100%;margin:-4px 0 12px;flex:none}
+.bento.editing .edt{position:static;flex:none;margin:-6px -6px -6px auto}
+.bento.editing>.card>.ch{pointer-events:auto;opacity:1}
+.bento.editing>.card>.ch>*:not(.eyebrow):not(.edt){display:none}
+.bento.editing>.card>.ch>.eyebrow{opacity:.5;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* tutti i riquadri che aprono un servizio hanno la freccia / every widget that opens a service shows the arrow */
 .card.linked>.ch .eyebrow::after{content:" →";letter-spacing:0;opacity:.55;transition:opacity .15s}
 .card.linked:hover>.ch .eyebrow::after{opacity:1}
