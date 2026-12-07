@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.2
+- Fix: glitch while scrolling on iPhone. The page was rebuilt every 30 seconds and every time Safari's address bar changed height, and app icons were reloaded. Now it is rebuilt only when something changed, never while you are scrolling, and icons are not lazy-loaded.
+
 ## 0.5.1
 - Fix: pressing ✎ (edit layout) showed the default layout instead of your saved one, and **Done** saved it over yours.
 

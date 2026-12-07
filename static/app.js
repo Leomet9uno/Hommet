@@ -218,7 +218,7 @@ function renderApps() {
       const st = a.truenas && ((src("truenas").data || {}).app || {})[a.truenas];
       const down = (m && m.stato === 0) || st === "CRASHED";
       const ic = a.icona === "router" ? ROUTER
-        : a.icona ? `<img src="${a.icona.startsWith("http") ? esc(a.icona) : ICON_CDN + esc(a.icona) + ".png"}" alt="" loading="lazy" onerror="this.outerHTML='<span class=ini>${esc(a.nome.slice(0, 2))}</span>'">`
+        : a.icona ? `<img src="${a.icona.startsWith("http") ? esc(a.icona) : ICON_CDN + esc(a.icona) + ".png"}" alt="" decoding="async" onerror="this.outerHTML='<span class=ini>${esc(a.nome.slice(0, 2))}</span>'">`
           : `<span class="ini">${esc(a.nome.slice(0, 2))}</span>`;
       return `<a class="app${down ? " down" : ""}" href="${esc(a.url)}" title="${esc(a.nome)}${down ? " · " + T("non risponde", "not responding") : ""}"><span class="tile">${ic}${down ? (a.truenas ? `<button class="badge" data-restart="${esc(a.truenas)}" title="${T("Riavvia", "Restart")} ${esc(a.nome)}">↻</button>` : '<b class="badge">!</b>') : ""}</span><span class="al">${esc(a.nome)}</span></a>`;
     }).join("") + `</div></div>`).join("") + `</section>`;
@@ -654,6 +654,18 @@ document.addEventListener("pointerup", endDrag);
 document.addEventListener("pointercancel", endDrag);
 
 // ------------------------------------------------------------------ disegno / render
+let lastHtml = "", lastNode = null, lastScroll = 0, touching = false, pendingRender = null;
+addEventListener("scroll", () => { lastScroll = Date.now(); }, { passive: true });
+addEventListener("touchstart", () => { touching = true; }, { passive: true });
+addEventListener("touchend", () => { touching = false; lastScroll = Date.now(); }, { passive: true });
+// aggiornamento automatico: aspetta che il dito e lo scorrimento si fermino
+// automatic refresh: wait until the finger and the scrolling have stopped
+function renderWhenIdle() {
+  clearTimeout(pendingRender);
+  if (touching || Date.now() - lastScroll < 1200) { pendingRender = setTimeout(renderWhenIdle, 600); return; }
+  render();
+}
+
 function render() {
   if (DRAG || window.SETUP_OPEN) return;
   const active = document.activeElement && document.activeElement.id === "q" ? document.getElementById("q").value : null;
@@ -661,7 +673,13 @@ function render() {
     `<div class="heroRow">${renderHero()}${renderRings()}</div>` +
     renderApps() +
     renderBento() + renderEditBar();
-  document.getElementById("app").innerHTML = html;
+  // niente da cambiare: non ridisegniamo (evita il tremolio delle icone su iPhone)
+  // nothing changed: don't rebuild the page (avoids icons flickering on iPhone)
+  const app = document.getElementById("app");
+  if (html === lastHtml && app.firstElementChild && app.firstElementChild === lastNode) return;
+  lastHtml = html;
+  app.innerHTML = html;
+  lastNode = app.firstElementChild;
   document.getElementById("app").classList.remove("plain");
   document.documentElement.classList.remove("free");
   document.getElementById("tab").style.display = "";
@@ -680,7 +698,16 @@ function fitLists() {
     while (el.children.length > 1 && el.scrollHeight > el.clientHeight + 1) el.lastElementChild.remove();
   });
 }
-addEventListener("resize", () => { if (D) render(); });
+// su iPhone la barra di Safari cambia l'altezza mentre scorri: ridisegniamo solo se cambia la larghezza
+// (o su PC grande, dove la pagina sta in una schermata)
+// on iPhone the Safari bar changes the height while scrolling: rebuild only when the width changes
+// (or on a big PC screen, where the page fits one screen)
+let lastW = innerWidth;
+addEventListener("resize", () => {
+  const wChanged = innerWidth !== lastW;
+  lastW = innerWidth;
+  if (D && (wChanged || innerWidth >= 1280)) { lastHtml = ""; render(); }
+});
 
 function bind() {
   document.getElementById("cerca").onsubmit = e => {
@@ -736,6 +763,7 @@ async function load() {
     if (D.lingua && D.lingua !== LANG) setLang(D.lingua);
     if (D.primo_avvio && window.openSetup) return window.openSetup(true);
     const keepSent = [...document.querySelectorAll(".power.sent")].map(b => b.dataset.wake);
+    if (touching || Date.now() - lastScroll < 1200) { renderWhenIdle(); return; } // stai scorrendo: dopo / you're scrolling: later
     render();
     keepSent.forEach(id => { const b = document.querySelector(`[data-wake="${id}"]`); if (b) { b.classList.add("sent"); b.querySelector("[data-wl]").textContent = T("Accensione inviata, attendi…", "Power-on sent, please wait…"); } });
   } catch (e) {
@@ -755,7 +783,7 @@ document.querySelectorAll("#tab a").forEach(a => {
   };
 });
 let lastWidth = innerWidth;
-addEventListener("resize", () => { if ((innerWidth < 900) !== (lastWidth < 900) && D) render(); lastWidth = innerWidth; });
+addEventListener("resize", () => { if ((innerWidth < 900) !== (lastWidth < 900) && D) { lastHtml = ""; render(); } lastWidth = innerWidth; });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 
 setLang(LANG);
