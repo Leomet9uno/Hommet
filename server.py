@@ -159,7 +159,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):

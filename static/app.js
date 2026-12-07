@@ -615,7 +615,7 @@ document.addEventListener("click", async e => {
   }
   const b = e.target.closest("[data-edit],[data-size],[data-hide],[data-show],[data-reset],[data-cancel],[data-done]");
   if (!b || !D) return;
-  if (b.hasAttribute("data-edit")) { EDIT = !EDIT; WORK = EDIT ? normLayout(layout()) : null; return render(); }
+  if (b.hasAttribute("data-edit")) { WORK = EDIT ? null : normLayout(layout()); EDIT = !EDIT; return render(); } // prima la disposizione salvata, poi la modalità / saved layout first, then the mode
   if (!EDIT) return;
   e.preventDefault();
   if (b.dataset.size) { const [id, n] = b.dataset.size.split(":"); WORK.find(x => x.id === id).w = +n; }
