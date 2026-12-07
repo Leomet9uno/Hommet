@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1
+- Fix: pressing ✎ (edit layout) showed the default layout instead of your saved one, and **Done** saved it over yours.
+
 ## 0.5
 - **Time zone** of your choice in the setup (it was always Italian time). Calendar events in other time zones are converted correctly.
 - **Safer first setup**: until it is saved, it opens only from your home network or Tailscale.
