@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6
+- **No holes in the grid**: every row is filled, the free space goes to the widgets of that row.
+- **Shorter last row** when it has only light widgets (calendar, custom, Home Assistant).
+- **Edit buttons below the widget title**, so they no longer cover it.
+- **Top blocked sites readable**: in the small ads widget the list gets its own line; when space is short the start of the name is cut, not the meaningful end.
+- **Apps column**: more icons per row when there's room.
+- **Same arrow → on every widget** that opens a service (the whole widget is the link).
+- **Mild TrueNAS notices** (e.g. update available) only in the NAS widget, not repeated in the greeting.
+- **Small animation** when a big number changes (off with "reduce motion").
+
 ## 0.5.2
 - Fix: glitch while scrolling on iPhone. The page was rebuilt every 30 seconds and every time Safari's address bar changed height, and app icons were reloaded. Now it is rebuilt only when something changed, never while you are scrolling, and icons are not lazy-loaded.
 

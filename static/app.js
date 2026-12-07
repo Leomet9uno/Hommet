@@ -149,7 +149,8 @@ function renderHero() {
   const lc = x => x.charAt(0).toLowerCase() + x.slice(1);
   const gravi = tn ? tn.allarmi.filter(a => !a.lieve) : [];
   if (gravi.length) extra.push(T(`TrueNAS segnala: ${b(lc(gravi[0].testo))}${gravi.length > 1 ? (gravi.length === 2 ? " e un altro" : ` e altri ${gravi.length - 1}`) : ""}.`, `TrueNAS reports: ${b(lc(gravi[0].testo))}${gravi.length > 1 ? ` and ${gravi.length - 1} more` : ""}.`));
-  else if (nAll) extra.push(tn.allarmi[0].aggiornamento ? T(`C'è un ${esc(lc(tn.allarmi[0].testo))}.`, `${esc(tn.allarmi[0].testo)}.`) : T("C'è un avviso di TrueNAS.", "TrueNAS has a notice."));
+  // avvisi lievi (es. aggiornamento disponibile): solo nel riquadro del NAS, non qui
+  // mild notices (e.g. update available): only in the NAS widget, not here
   if (extra.length) msg += " " + extra.join(" ");
   if (down.length) {
     const d = down[0];
@@ -157,7 +158,7 @@ function renderHero() {
     cta = d.truenas
       ? `<div class="cta"><button class="btn light" data-restart="${esc(d.truenas)}" data-label="${rl}">${rl}</button>${d.url ? `<a class="btn ghost" href="${esc(d.url)}">${T("Apri", "Open")} ${esc(d.nome)}</a>` : ""}</div>`
       : `<div class="cta">${d.url ? `<a class="btn light" href="${esc(d.url)}">${T("Apri", "Open")} ${esc(d.nome)}</a>` : ""}${D.link_uptime ? `<a class="btn ghost" href="${esc(D.link_uptime)}">${T("Vedi Uptime Kuma", "Open Uptime Kuma")}</a>` : ""}</div>`;
-  } else if (nAll && D.link_truenas) {
+  } else if (gravi.length && D.link_truenas) {
     cta = `<div class="cta"><a class="btn ghost" href="${esc(D.link_truenas)}">${T("Apri TrueNAS", "Open TrueNAS")}</a></div>`;
   }
   return `<div class="hero"><div class="eyebrow mono" id="clock">${longDate(now)}</div>
@@ -253,9 +254,9 @@ function renderAdguard() {
   const tops = {};
   ok.forEach(i => (i.top_bloccati || []).forEach(([k, v]) => { tops[k] = (tops[k] || 0) + v; }));
   const top = Object.entries(tops).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  const topHtml = top.length ? `<div class="adtopl"><div class="t2">${T("Più bloccati", "Top blocked")}</div>${top.map(([k, v]) => `<div><span title="${esc(k)}">${esc(k.replace(/^www\./, ""))}</span><b>${num(v)}</b></div>`).join("")}</div>` : "";
+  const topHtml = top.length ? `<div class="adtopl"><div class="t2">${T("Più bloccati", "Top blocked")}</div>${top.map(([k, v]) => `<div><span title="${esc(k)}"><bdi>${esc(k.replace(/^www\./, ""))}</bdi></span><b>${num(v)}</b></div>`).join("")}</div>` : "";
   return card("w-adg", title, right,
-    `<div class="adtop"><div class="huge serif">${num(blk)}</div>${topHtml}<div class="t2">${T(`su ${num(req)} richieste<br>della casa`, `of ${num(req)} queries<br>at home`)} · <b>${pct}%</b></div></div>
+    `<div class="adtop"><div class="huge serif">${num(blk)}</div>${topHtml}<div class="t2">${T(`su ${num(req)} richieste <br>della casa`, `of ${num(req)} queries <br>at home`)} · <b>${pct}%</b></div></div>
      <div class="bars">${bars}</div><div class="axis mono">${labels.map(l => `<span>${l}</span>`).join("")}</div>${sa.data && sa.err ? errBox(sa, "AdGuard") : ""}${sp.data && sp.err ? errBox(sp, "Pi-hole") : ""}`, "adg");
 }
 
@@ -388,7 +389,7 @@ function renderActivity() {
 
 function renderCalendar() {
   const s = src("calendario"), d = s.data, title = T("Prossimi appuntamenti", "Upcoming");
-  const right = D.link_calendario ? `<a class="t2" href="${esc(D.link_calendario)}">${T("Calendario", "Calendar")} →</a>` : "";
+  const right = ""; // il riquadro intero apre il calendario / the whole card opens the calendar
   if (!d) return card("w-cal", title, right, errBox(s, T("Calendario", "Calendar")), "cal");
   const small = matchMedia("(max-width:899px)").matches;
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -416,7 +417,7 @@ function renderCalendar() {
 function renderDocs() {
   const s = src("paperless"), d = s.data, title = T("Ultimi documenti", "Latest documents");
   const pl = D.link_paperless;
-  const right = pl ? `<a class="t2" href="${esc(pl)}">Paperless →</a>` : "";
+  const right = ""; // il riquadro intero apre Paperless / the whole card opens Paperless
   if (!d) return card("w-doc", title, right, errBox(s, "Paperless"), "docs");
   const small = matchMedia("(max-width:899px)").matches;
   const icon = ICON_CDN + "paperless-ngx.png";
@@ -548,24 +549,48 @@ function normLayout(l) {
 }
 const layout = () => (EDIT ? WORK : normLayout(D.layout && D.layout.length ? D.layout : defaultLayout()));
 
+// righe della griglia: ogni riga piena, lo spazio libero va ai riquadri della riga (niente buchi)
+// grid rows: every row full, free space goes to the widgets of that row (no holes)
+const LIGHT = id => id === "cal" || id === "ha" || /^c\d+$/.test(id); // riquadri con poco contenuto / light widgets
+function packRows(vis) {
+  const mid = matchMedia("(min-width:900px) and (max-width:1250px)").matches; // qui le piccole sono larghe 2 / here small ones span 2
+  const rows = [];
+  let row = [], used = 0;
+  vis.forEach(x => {
+    const w = mid && x.w === 1 ? 2 : Math.min(4, x.w);
+    if (used + w > 4) { rows.push(row); row = []; used = 0; }
+    row.push({ x, span: w }); used += w;
+  });
+  if (row.length) rows.push(row);
+  rows.forEach(r => {
+    let free = 4 - r.reduce((a, c) => a + c.span, 0);
+    for (let i = r.length - 1; free > 0; i = (i - 1 + r.length) % r.length) { r[i].span++; free--; }
+  });
+  return rows;
+}
+
 function renderBento() {
   const L = layout(), vis = L.filter(x => x.on);
-  const cells = vis.reduce((a, x) => a + x.w, 0);
-  const rows = Math.max(1, Math.ceil(cells / 4));
+  const packed = packRows(vis);
+  const rows = Math.max(1, packed.length);
+  const spans = new Map(packed.flat().map(c => [c.x.id, c.span]));
+  // ultima riga con soli riquadri leggeri: più bassa / last row with only light widgets: shorter
+  const lastLight = packed.length > 1 && packed.at(-1).every(c => LIGHT(c.x.id));
+  const tmpl = lastLight ? `repeat(${rows - 1},minmax(0,1fr)) minmax(0,.62fr)` : `repeat(${rows},minmax(0,1fr))`;
   const body = vis.map(x => {
     let h = WIDGETS[x.id][1]();
     const link = !EDIT && WIDGET_LINK[x.id] && WIDGET_LINK[x.id]();
-    h = h.replace('<section class="card ', `<section data-w="${x.id}"${link ? ` data-href="${esc(link)}"` : ""} style="grid-column:span ${x.w}" class="card w${x.w}${link ? " linked" : ""} `);
+    h = h.replace('<section class="card ', `<section data-w="${x.id}"${link ? ` data-href="${esc(link)}"` : ""} style="grid-column:span ${spans.get(x.id) || x.w}" class="card w${x.w}${link ? " linked" : ""} `);
     if (EDIT) {
       const tb = `<div class="edt"><span class="hdl" data-drag="${x.id}" title="${T("Trascina per spostare", "Drag to move")}">⠿</span><span class="sz">` +
         [[1, T("P", "S"), T("Piccola", "Small")], [2, "M", T("Media", "Medium")], [4, T("G", "L"), T("Grande", "Large")]].map(([n, l, t]) => `<button data-size="${x.id}:${n}" title="${t}" class="${n === x.w ? "sel" : ""}">${l}</button>`).join("") +
         `</span><button data-hide="${x.id}" title="${T("Nascondi", "Hide")}">✕</button></div>`;
-      const i = h.indexOf(">") + 1;
+      const i = h.indexOf("</div>") + 6; // dopo il titolo del riquadro / after the widget title
       h = h.slice(0, i) + tb + h.slice(i);
     }
     return h;
   }).join("");
-  return `<div class="bento${EDIT ? " editing" : ""}" style="--rows:${rows}">${body}</div>`;
+  return `<div class="bento${EDIT ? " editing" : ""}" style="--rows:${rows};--tmpl:${tmpl}">${body}</div>`;
 }
 
 function renderEditBar() {
@@ -677,9 +702,13 @@ function render() {
   // nothing changed: don't rebuild the page (avoids icons flickering on iPhone)
   const app = document.getElementById("app");
   if (html === lastHtml && app.firstElementChild && app.firstElementChild === lastNode) return;
+  const BIG = ".card .huge, .card .big";
+  const before = new Map([...app.querySelectorAll(BIG)].map(el => [el.closest(".card").id, el.textContent]));
   lastHtml = html;
   app.innerHTML = html;
   lastNode = app.firstElementChild;
+  // numeri cambiati: piccola animazione / changed numbers: small animation
+  if (before.size) app.querySelectorAll(BIG).forEach(el => { const o = before.get(el.closest(".card").id); if (o != null && o !== el.textContent) el.classList.add("bump"); });
   document.getElementById("app").classList.remove("plain");
   document.documentElement.classList.remove("free");
   document.getElementById("tab").style.display = "";
