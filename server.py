@@ -28,6 +28,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from zoneinfo import ZoneInfo
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 CFG_DIR = os.environ.get("CONFIG_DIR", os.path.join(BASE, "config"))
@@ -70,6 +71,8 @@ KEYS_IT_EN = {
     # 0.4: widget fai da te / custom widgets
     "campi": "fields", "etichetta": "label", "percorso": "path", "unita": "unit",
     "token_segreto": "token_secret", "intestazione": "header",
+    # 0.5
+    "fuso_orario": "timezone", "secondi_controllo": "check_seconds", "controlla_aggiornamenti": "check_updates",
 }
 KEYS_EN_IT = {v: k for k, v in KEYS_IT_EN.items()}
 
@@ -112,30 +115,29 @@ def secret(key):
 
 
 # ---------------------------------------------------------------- ora italiana
-def _last_sunday(y, m):
-    d = (date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)) - timedelta(days=1)
-    while d.weekday() != 6:
-        d -= timedelta(days=1)
-    return d
+def _pick_tz():
+    """Fuso orario: impostazioni → variabile TZ → Europe/Rome (italiano) o UTC.
+    Time zone: settings → TZ variable → Europe/Rome (Italian) or UTC."""
+    name = str(CFG.get("fuso_orario") or os.environ.get("TZ") or ("Europe/Rome" if LANG == "it" else "UTC")).strip()
+    try:
+        return name, ZoneInfo(name)
+    except Exception:
+        log(f"fuso orario sconosciuto / unknown time zone: {name!r} → UTC")
+        return "UTC", timezone.utc
 
 
-def rome_offset_for_utc(u):
-    """Ore di differenza tra Roma e UTC per un istante UTC (naive)."""
-    y = u.year
-    start = datetime.combine(_last_sunday(y, 3), datetime.min.time()) + timedelta(hours=1)
-    end = datetime.combine(_last_sunday(y, 10), datetime.min.time()) + timedelta(hours=1)
-    return 2 if start <= u < end else 1
+TZ_NAME, TZ = _pick_tz()
 
 
 def utc_to_rome(u):
-    if u.tzinfo:
-        u = u.astimezone(timezone.utc).replace(tzinfo=None)
-    return u + timedelta(hours=rome_offset_for_utc(u))
+    """UTC → ora locale del fuso scelto (naive). Il nome è storico / historical name: local time, not only Rome."""
+    if u.tzinfo is None:
+        u = u.replace(tzinfo=timezone.utc)
+    return u.astimezone(TZ).replace(tzinfo=None)
 
 
 def rome_to_utc(local):
-    off = rome_offset_for_utc(local - timedelta(hours=1))
-    return local - timedelta(hours=off)
+    return local.replace(tzinfo=TZ).astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def now_utc():
@@ -154,12 +156,13 @@ def ts_to_rome_iso(ts):
 _CTX = ssl.create_default_context()
 _CTX.check_hostname = False
 _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa (es. TrueNAS)
+_CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 
 
-def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None):
+def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
     h = {"User-Agent": f"Hommet/{VERSION}", "Accept": "*/*"}
     if headers:
         h.update(headers)
@@ -169,7 +172,7 @@ def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, m
         data = json.dumps(data).encode()
         h.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(url, headers=h, data=data, method=method)
-    with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
+    with urllib.request.urlopen(req, timeout=timeout, context=_CTX_WEB if verify else _CTX) as r:
         body = r.read()
     return json.loads(body) if as_json else body
 
@@ -667,13 +670,20 @@ def _ics_unescape(s):
 
 
 def _ics_dt(value, params):
-    """Restituisce (datetime locale Roma naive, tutto_il_giorno)."""
+    """Restituisce (datetime locale naive nel fuso scelto, tutto_il_giorno)."""
     v = value.strip()
     if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", v):
         return datetime.strptime(v[:8], "%Y%m%d"), True
     if v.endswith("Z"):
         return utc_to_rome(datetime.strptime(v[:15], "%Y%m%dT%H%M%S")), False
-    return datetime.strptime(v[:15], "%Y%m%dT%H%M%S"), False  # TZID: trattato come ora italiana
+    dt = datetime.strptime(v[:15], "%Y%m%dT%H%M%S")
+    tzid = (params.get("TZID") or "").strip('"')
+    if tzid and tzid != TZ_NAME:  # evento in un altro fuso / event in another time zone
+        try:
+            return dt.replace(tzinfo=ZoneInfo(tzid)).astimezone(TZ).replace(tzinfo=None), False
+        except Exception:
+            pass
+    return dt, False
 
 
 _WD = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
@@ -958,7 +968,7 @@ def collect_hetzner():
     if not tok:
         set_source("hetzner", {"configurato": False})
         return
-    r = http_get(CFG.get("hetzner", {}).get("api", "https://api.hetzner.com/v1").rstrip("/") + "/storage_boxes", headers={"Authorization": f"Bearer {tok}"}, timeout=12)
+    r = http_get(CFG.get("hetzner", {}).get("api", "https://api.hetzner.com/v1").rstrip("/") + "/storage_boxes", headers={"Authorization": f"Bearer {tok}"}, timeout=12, verify=True)
     boxes = r.get("storage_boxes") or []
     if not boxes:
         raise RuntimeError(L("nessuno Storage Box trovato con questo token", "no Storage Box found with this token"))
@@ -1300,7 +1310,7 @@ def telegram(testo):
     try:
         data = urllib.parse.urlencode({"chat_id": chat, "text": testo}).encode()
         urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data),
-                               timeout=10, context=_CTX).read()
+                               timeout=10, context=_CTX_WEB).read()
     except Exception as e:
         log("[telegram]", short_err(e))
 
@@ -1363,9 +1373,39 @@ def collect_kuma_and_restart():
     auto_restart_check()
 
 
+# ------------------------------------------------------- nuova versione
+UPDATE = {"latest": None}
+
+
+def _ver(v):
+    m = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(v).strip())
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def check_update():
+    """Guarda su GitHub se c'è una versione più nuova (solo il numero, nessun dato inviato).
+    Checks GitHub for a newer version (only reads tags, sends no data)."""
+    tags = http_get("https://api.github.com/repos/Leomet9uno/Hommet/tags?per_page=30",
+                    headers={"Accept": "application/vnd.github+json"}, timeout=10, verify=True)
+    best = max((v for v in (_ver(t.get("name", "")) for t in tags) if v), default=None)
+    if best and best > _ver(VERSION):
+        UPDATE["latest"] = ".".join(map(str, best))
+        log(L(f"è disponibile Hommet {UPDATE['latest']} (hai la {VERSION})",
+              f"Hommet {UPDATE['latest']} is available (you have {VERSION})"))
+    else:
+        UPDATE["latest"] = None
+
+
+def _check_seconds():
+    try:
+        return max(15, min(600, int(CFG.get("secondi_controllo") or 30)))
+    except (TypeError, ValueError):
+        return 30
+
+
 # --------------------------------------------------------------- scheduler
 JOBS = [
-    ("kuma", collect_kuma_and_restart, 30),
+    ("kuma", collect_kuma_and_restart, _check_seconds()),
     ("adguard", collect_adguard, 60),
     ("dispositivi", collect_devices, 45),
     ("truenas", collect_truenas, 60),
@@ -1378,6 +1418,7 @@ JOBS = [
     ("proxmox", collect_proxmox, 60),
     ("homeassistant", collect_ha, 60),
     ("custom", collect_custom, 120),
+    ("versione", check_update, 12 * 3600),
 ]
 _wake = {}
 
@@ -1513,7 +1554,8 @@ def config_view():
              "presente": bool(c.get("url")) and not str(c.get("url")).startswith(("INSERISCI", "PASTE_HERE"))}
             for c in (SEC.get("calendari_ical") or [])]
     return {"impostazioni": CFG, "segreti": present, "calendari": cals,
-            "primo_avvio": first_run(), "lingua": CFG.get("lingua")}
+            "primo_avvio": first_run(), "lingua": CFG.get("lingua"),
+            "versione": VERSION, "nuova_versione": UPDATE["latest"], "fuso_attivo": TZ_NAME}
 
 
 def _write_json(path, data, private=False):
@@ -1531,6 +1573,13 @@ def save_config(body):
     new_cfg = body.get("impostazioni")
     if not isinstance(new_cfg, dict):
         raise ValueError(L("impostazioni non valide", "invalid settings"))
+    tz = str(new_cfg.get("fuso_orario") or "").strip()
+    if tz:
+        try:
+            ZoneInfo(tz)
+        except Exception:
+            raise ValueError(L(f"fuso orario sconosciuto: {tz} (esempio: Europe/Rome)", f"unknown time zone: {tz} (example: Europe/London)"))
+        new_cfg["fuso_orario"] = tz
     sec = dict(SEC)
     for k, v in (body.get("segreti") or {}).items():
         if not isinstance(k, str) or len(k) > 80:
@@ -1598,7 +1647,7 @@ def test_service(kind, c, sec):
         items = parse_feed(http_get(c.get("url") or "", as_json=False, timeout=12), "")
         return L(f"collegato · {len(items)} articoli", f"connected · {len(items)} articles")
     if kind == "hetzner":
-        r = http_get("https://api.hetzner.com/v1/storage_boxes", headers={"Authorization": f"Bearer {gs('hetzner_token')}"}, timeout=12)
+        r = http_get("https://api.hetzner.com/v1/storage_boxes", headers={"Authorization": f"Bearer {gs('hetzner_token')}"}, timeout=12, verify=True)
         return L(f"collegato · {len(r.get('storage_boxes') or [])} Storage Box", f"connected · {len(r.get('storage_boxes') or [])} Storage Box(es)")
     if kind == "pihole":
         pw = c.get("password") or gs(c.get("password_segreta", "")) or ""
@@ -1680,6 +1729,55 @@ def session_token():
     return hmac.new(_cookie_key(), b"hommet:" + hashlib.sha256(pw.encode()).digest(), "sha256").hexdigest()
 
 
+# --- tentativi di login / login attempts: dopo 5 errori, stop per 10 minuti (per indirizzo)
+_FAILS = {}  # ip -> [errori, bloccato_fino_a]
+_FAILS_LOCK = threading.Lock()
+MAX_FAILS, BLOCK_SECONDS = 5, 600
+
+
+def login_blocked(ip):
+    with _FAILS_LOCK:
+        f = _FAILS.get(ip)
+        return bool(f) and f[1] > time.time()
+
+
+def login_failed(ip):
+    with _FAILS_LOCK:
+        if len(_FAILS) > 1000:  # pulizia / cleanup
+            now = time.time()
+            for k in [k for k, v in _FAILS.items() if v[1] < now]:
+                _FAILS.pop(k, None)
+        f = _FAILS.setdefault(ip, [0, 0])
+        f[0] += 1
+        if f[0] >= MAX_FAILS:
+            f[0], f[1] = 0, time.time() + BLOCK_SECONDS
+            log(L(f"troppi tentativi di login da {ip}: bloccato per 10 minuti",
+                  f"too many login attempts from {ip}: blocked for 10 minutes"))
+
+
+def login_ok(ip):
+    with _FAILS_LOCK:
+        _FAILS.pop(ip, None)
+
+
+def is_local(ip):
+    """Rete di casa, questo computer o Tailscale / home network, this machine or Tailscale."""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(ip.split("%")[0])
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return a.is_private or a.is_loopback or a.is_link_local or (a.version == 4 and a in ipaddress.ip_network("100.64.0.0/10"))
+
+
+def setup_allowed(handler):
+    """Prima configurazione (senza password): solo dalla rete di casa.
+    First setup (no password yet): only from the home network."""
+    return first_run() and is_local(handler.client_address[0])
+
+
 def is_logged_in(handler):
     if not page_password():
         return True
@@ -1696,8 +1794,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code, body, ctype, cache="no-store", cookie=None):
+    def _send(self, code, body, ctype, cache="no-store", cookie=None, etag=None):
         self.send_response(code)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Content-Type", ctype)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -1710,7 +1810,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
-        if path.startswith("/api/") and not (is_logged_in(self) or first_run()):
+        if path == "/health":  # per Docker e Uptime Kuma / for Docker and Uptime Kuma
+            return self._send(200, b"ok", "text/plain")
+        if path.startswith("/api/") and not (is_logged_in(self) or setup_allowed(self)):
+            if first_run():
+                return self._send(403, json.dumps({"errore": L(
+                    "La prima configurazione si può fare solo dalla rete di casa.",
+                    "First setup can only be done from your home network.")}).encode(), "application/json")
             return self._send(401, b'{"login":true}', "application/json")
         if path == "/api/config":
             return self._send(200, json.dumps(config_view()).encode(), "application/json")
@@ -1721,11 +1827,21 @@ class Handler(BaseHTTPRequestHandler):
         full = os.path.normpath(os.path.join(STATIC_DIR, path.lstrip("/")))
         if not full.startswith(STATIC_DIR) or not os.path.isfile(full):
             return self._send(404, b"non trovato", "text/plain")
+        ext = os.path.splitext(full)[1]
+        st = os.stat(full)
+        etag = f'"{VERSION}-{int(st.st_mtime)}-{st.st_size}"'
+        # caratteri e immagini: una settimana; pagina, js e css: ricontrollati ma senza riscaricarli se uguali
+        # fonts and images: one week; page, js and css: revalidated, not downloaded again if unchanged
+        cache = "public, max-age=604800" if ext in (".ttf", ".woff2", ".png", ".svg") else "no-cache"
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            return
         with open(full, "rb") as f:
             body = f.read()
-        ext = os.path.splitext(full)[1]
-        cache = "public, max-age=604800" if ext == ".ttf" else "no-cache"
-        self._send(200, body, MIME.get(ext, "application/octet-stream"), cache)
+        self._send(200, body, MIME.get(ext, "application/octet-stream"), cache, etag=etag)
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
@@ -1738,13 +1854,23 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
         if path == "/api/login":
             import hmac
+            ip = self.client_address[0]
+            if login_blocked(ip):
+                time.sleep(1.5)
+                return self._send(429, json.dumps({"ok": False, "bloccato": True}).encode(), "application/json")
             pw = page_password()
             if pw and hmac.compare_digest(str(body.get("password", "")).encode(), pw.encode()):
+                login_ok(ip)
                 return self._send(200, b'{"ok":true}', "application/json",
                                   cookie=f"hommet={session_token()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+            login_failed(ip)
             time.sleep(1.5)  # rallenta chi prova a indovinare
             return self._send(401, b'{"ok":false}', "application/json")
-        if not (is_logged_in(self) or first_run()):
+        if not (is_logged_in(self) or setup_allowed(self)):
+            if first_run():
+                return self._send(403, json.dumps({"errore": L(
+                    "La prima configurazione si può fare solo dalla rete di casa.",
+                    "First setup can only be done from your home network.")}).encode(), "application/json")
             return self._send(401, b'{"login":true}', "application/json")
         try:
             if path == "/api/config":
@@ -1799,7 +1925,8 @@ def main():
              "scrutiny": bool(CFG.get("scrutiny", {}).get("url")), "paperless": "doc" in act,
              "calendario": "cal" in act, "rss": "rss" in act, "hetzner": bool(secret("hetzner_token")),
              "pihole": bool(CFG.get("pihole")), "proxmox": "pve" in act, "homeassistant": "ha" in act,
-             "custom": bool(CFG.get("custom"))}
+             "custom": bool(CFG.get("custom")),
+             "versione": CFG.get("controlla_aggiornamenti", True) is not False and not os.environ.get("HOMMET_NO_UPDATE_CHECK")}
     for name, fn, every in JOBS:
         if not needs.get(name, True):
             continue  # servizio non configurato: niente richieste inutili
