@@ -55,11 +55,11 @@ docker run -d --name hommet --restart unless-stopped --network host \
 
 **Opzione C – dal codice**: `git clone https://github.com/Leomet9uno/Hommet.git && cd Hommet && python3 server.py` (Python 3.10 o più recente, nessuna dipendenza).
 
-`--network host` serve per il ping e il Wake-on-LAN. La porta predefinita è 8080 (si cambia con `-e PORT=…`).
+`--network host` serve per il ping e il Wake-on-LAN. La porta predefinita è 8080 (si cambia con `-e PORT=…`). L'immagine ha un controllo di salute (`/health`): `docker ps` mostra *healthy*, e puoi puntare un monitor di Uptime Kuma su `http://<server>:8080/health`.
 
 Poi apri `http://<ip-del-server>:8080`. La prima volta Hommet ti accoglie con una breve configurazione:
 
-1. **Benvenuto**: il tuo nome, il nome della casa, la password della pagina e la lingua.
+1. **Benvenuto**: il tuo nome, il nome della casa, la password della pagina, la lingua, il fuso orario e ogni quanto controllare i servizi.
 2. **Servizi**: accendi quelli che usi, inserisci indirizzo e chiave, premi **Prova**.
 3. **App e dispositivi**: le tue scorciatoie (icone da [dashboardicons.com](https://dashboardicons.com)) e i dispositivi da controllare o accendere.
 4. **Riepilogo**: salvi e Hommet si riavvia con le tue impostazioni.
@@ -122,7 +122,8 @@ Poi, in ⚙ → App e dispositivi, scrivi in **Agente salute** di quel dispositi
 
 - Hommet è pensato per la **rete di casa** (o una VPN come Tailscale/WireGuard). Non esporlo direttamente su internet.
 - Imposta una **password della pagina**: senza, chiunque sia nella tua rete può riavviare le app, accendere il PC o cambiare le impostazioni.
-- Finché non salvi la prima configurazione, la pagina di configurazione è aperta a chiunque sia nella tua rete: completala subito dopo l'installazione.
+- Finché non salvi la prima configurazione, la pagina di configurazione si apre solo dalla rete di casa o da Tailscale (mai da internet): completala subito dopo l'installazione.
+- Dopo 5 password sbagliate, i tentativi da quell'indirizzo sono bloccati per 10 minuti.
 - `secrets.json` e la cartella `data` sono esclusi da git: non caricarli mai.
 - Per TrueNAS usa un **utente dedicato con permessi limitati**, non l'amministratore.
 
@@ -142,7 +143,9 @@ Se i tuoi servizi sono raggiungibili solo tramite Tailscale, installalo anche su
 docker pull ghcr.io/leomet9uno/hommet:latest && docker rm -f hommet   # poi rilancia lo stesso comando docker run
 ```
 
-Le impostazioni stanno nella cartella `config` e restano.
+Le impostazioni stanno nella cartella `config` e restano. L'ingranaggio ⚙ ti avvisa quando esce una nuova versione (Hommet legge solo l'elenco delle versioni su GitHub; per spegnerlo metti `"check_updates": false` in `settings.json`).
+
+**Tornare a una versione precedente**: ogni versione ha anche la sua etichetta, es. `ghcr.io/leomet9uno/hommet:0.4.1` o `:0.5`. Usala al posto di `latest` nel comando `docker run`.
 
 ## Come è nato
 

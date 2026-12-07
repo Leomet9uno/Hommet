@@ -120,8 +120,16 @@
         <div class="two">${secretField(Tx("Password della pagina", "Page password"), "password_pagina")}<label class="sf"><span>${Tx("Ripeti", "Repeat")}</span><input id="pw2" type="password" placeholder="${pwHas ? "••••••" : ""}" autocomplete="new-password"></label></div>
         <div class="hint">${pwHas ? Tx("Lascia vuoto per tenere quella di adesso.", "Leave empty to keep the current one.") : Tx("Consigliata: senza password chiunque in casa può riavviare le app o accendere il PC.", "Recommended: without a password anyone at home can restart apps or wake your PC.")}</div>
         <label class="sf"><span>${Tx("Lingua", "Language")}</span><div class="langs"><button data-lang="it" class="${LANG === "it" ? "sel" : ""}">Italiano</button><button data-lang="en" class="${LANG === "en" ? "sel" : ""}">English</button></div></label>
+        <div class="two"><label class="sf"><span>${Tx("Fuso orario", "Time zone")}</span><input data-p="fuso_orario" list="tzlist" class="mono" value="${e(W.cfg.fuso_orario || "")}" placeholder="${e(browserTz())}" autocomplete="off" spellcheck="false"></label>
+        ${field(Tx("Controlla i servizi ogni (secondi)", "Check services every (seconds)"), "secondi_controllo", W.cfg.secondi_controllo || 30, { ph: "30" })}</div>
+        <datalist id="tzlist">${tzList().map(z => `<option value="${e(z)}">`).join("")}</datalist>
+        <div class="hint">${Tx("Fuso orario: Europe/Rome per l'Italia. Controllo: tra 15 e 600 secondi; più alto = meno lavoro per il server.", "Time zone: e.g. Europe/London. Check: 15 to 600 seconds; higher = less work for the server.")}</div>
+        ${W.version ? `<div class="hint">Hommet ${e(W.version)}${W.newVersion ? ` · <b>${Tx(`È disponibile la versione ${e(W.newVersion)}`, `Version ${e(W.newVersion)} is available`)}</b> · <a href="${Tx("https://github.com/Leomet9uno/Hommet/blob/main/README.it.md#aggiornare", "https://github.com/Leomet9uno/Hommet#updating")}" target="_blank" rel="noopener">${Tx("come aggiornare", "how to update")}</a>` : ""}</div>` : ""}
       </div></div>`;
   }
+  function browserTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome"; } catch (err) { return "Europe/Rome"; } }
+  function tzList() { try { return Intl.supportedValuesOf("timeZone"); } catch (err) { return []; } }
+  function validTz(z) { try { Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch (err) { return false; } }
   function step2() {
     return `<div class="shead"><div><div class="eyebrow">${Tx("Servizi", "Services")}</div><h2>${Tx("Cosa c'è <em>a casa tua?</em>", "What's <em>in your home?</em>")}</h2></div>
       <div class="t2 sdesc">${Tx("Accendi quelli che usi. <b>Prova</b> controlla subito indirizzo e chiave.", "Turn on the ones you use. <b>Test</b> checks address and key right away.")}</div></div>
@@ -188,7 +196,7 @@
     const t = ev.target;
     if (t.dataset.p) {
       if (t.dataset.p.startsWith("cal.")) { const [, i, f] = t.dataset.p.split("."); W.cals[+i][f] = t.value; }
-      else setPath(W.cfg, t.dataset.p, t.dataset.p.endsWith("minuti") || t.dataset.p.endsWith("giorni") ? (parseInt(t.value) || "") : t.value);
+      else setPath(W.cfg, t.dataset.p, t.dataset.p.endsWith("minuti") || t.dataset.p.endsWith("giorni") || t.dataset.p === "secondi_controllo" ? (parseInt(t.value) || "") : t.value);
       if (t.dataset.p === "persona" || t.dataset.p === "nome") { const p = document.querySelector(".pv b"); if (p && t.dataset.p === "persona") p.innerHTML = `${greeting(new Date().getHours())}${t.value ? `, <em>${e(t.value)}.</em>` : "."}`; }
     }
     if (t.dataset.s) W.sec[t.dataset.s] = t.value;
@@ -231,6 +239,10 @@
   function validate() {
     const p1 = W.sec.password_pagina || "", p2 = (document.getElementById("pw2") || {}).value;
     if (W.step === 0 && p1 && p2 !== undefined && p1 !== p2) return Tx("Le due password non sono uguali.", "The two passwords don't match.");
+    const tz = (W.cfg.fuso_orario || "").trim();
+    if (W.step === 0 && tz && !validTz(tz)) return Tx(`Fuso orario sconosciuto: ${tz}. Esempio: Europe/Rome`, `Unknown time zone: ${tz}. Example: Europe/London`);
+    const sec = W.cfg.secondi_controllo;
+    if (W.step === 0 && sec !== undefined && sec !== "" && (sec < 15 || sec > 600)) return Tx("Il controllo va da 15 a 600 secondi.", "Check interval must be 15 to 600 seconds.");
     return "";
   }
 
@@ -309,9 +321,11 @@
     try {
       const r = await fetch("/api/config", { cache: "no-store" });
       if (r.status === 401) { window.SETUP_OPEN = false; return showLogin(); }
+      if (r.status === 403) { window.SETUP_OPEN = false; return; }
       const j = await r.json();
       const cfg = clone(j.impostazioni);
-      W = { first: first || j.primo_avvio, step: 0, cfg, sec: {}, present: j.segreti || {}, res: {},
+      if (!cfg.fuso_orario) cfg.fuso_orario = j.primo_avvio ? browserTz() : (j.fuso_attivo || browserTz());
+      W = { first: first || j.primo_avvio, step: 0, cfg, sec: {}, present: j.segreti || {}, res: {}, version: j.versione, newVersion: j.nuova_versione,
         cals: (j.calendari || []).map((k, i) => ({ ...k, url: "", oi: i })),
         on: { calendario: (j.calendari || []).length > 0, hetzner: !!(j.segreti || {}).hetzner_token } };
       if (!cfg.app) cfg.app = [];

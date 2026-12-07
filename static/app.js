@@ -718,15 +718,19 @@ function showLogin(err) {
   document.getElementById("login").addEventListener("submit", async e => {
     e.preventDefault();
     const r = await api("/api/login", { password: document.getElementById("pw").value });
-    if (r.ok) { document.getElementById("app").innerHTML = ""; load(); } else showLogin(T("Password sbagliata", "Wrong password"));
+    if (r.ok) { document.getElementById("app").innerHTML = ""; load(); }
+    else if (r.status === 429) showLogin(T("Troppi tentativi: riprova tra 10 minuti", "Too many attempts: try again in 10 minutes"));
+    else showLogin(T("Password sbagliata", "Wrong password"));
   });
 }
 
 async function load() {
   if (window.SETUP_OPEN) return;
+  if (document.hidden && D) return; // pagina in background: nessuna richiesta / background tab: no requests
   try {
     const r = await fetch("/api/dati", { cache: "no-store" });
     if (r.status === 401) return showLogin();
+    if (r.status === 403) { document.getElementById("app").innerHTML = `<div class="loading">${T("La prima configurazione si può fare solo dalla rete di casa (o da Tailscale).", "First setup can only be done from your home network (or Tailscale).")}</div>`; return; }
     D = await r.json();
     syncCustom();
     if (D.lingua && D.lingua !== LANG) setLang(D.lingua);

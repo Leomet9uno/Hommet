@@ -1,5 +1,7 @@
 {
   "language": "en",
+  "timezone": "Europe/London",
+  "check_seconds": 30,
   "name": "Smith Home",
   "person": "Alex",
   "apps": [
