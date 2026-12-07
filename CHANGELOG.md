@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.6.1
-- Edit mode shows the real sizes (S/M/L); the rows are filled only in the normal view.
+- Widgets always keep the size you pick (S/M/L): rows are no longer filled by widening widgets.
 - Edit mode: the buttons sit on the right of the widget title, so the content is no longer pushed down and cut.
 
 ## 0.6
