@@ -552,7 +552,7 @@ const layout = () => (EDIT ? WORK : normLayout(D.layout && D.layout.length ? D.l
 // righe della griglia: ogni riga piena, lo spazio libero va ai riquadri della riga (niente buchi)
 // grid rows: every row full, free space goes to the widgets of that row (no holes)
 const LIGHT = id => id === "cal" || id === "ha" || /^c\d+$/.test(id); // riquadri con poco contenuto / light widgets
-const FILL_ROWS = false;
+const FILL_ROWS = true;
 function packRows(vis) {
   const mid = matchMedia("(min-width:900px) and (max-width:1250px)").matches; // qui le piccole sono larghe 2 / here small ones span 2
   const rows = [];
@@ -563,8 +563,8 @@ function packRows(vis) {
     row.push({ x, span: w }); used += w;
   });
   if (row.length) rows.push(row);
-  // misure sempre vere: P resta piccolo (scelta di Leonardo); FILL_ROWS = true per allargare e riempire i buchi
-  // sizes always real: S stays small; set FILL_ROWS = true to widen widgets and fill holes
+  // pagina normale: si riempiono i buchi; in modifica misure vere (FILL_ROWS = false per misure sempre vere)
+  // normal view fills holes; edit mode shows real sizes (FILL_ROWS = false for real sizes everywhere)
   if (EDIT || !FILL_ROWS) return rows;
   rows.forEach(r => {
     let free = 4 - r.reduce((a, c) => a + c.span, 0);
