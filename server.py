@@ -73,6 +73,8 @@ KEYS_IT_EN = {
     "token_segreto": "token_secret", "intestazione": "header",
     # 0.5
     "fuso_orario": "timezone", "secondi_controllo": "check_seconds", "controlla_aggiornamenti": "check_updates",
+    # 0.7: spegnimento via SSH / shutdown over SSH
+    "ssh_utente": "ssh_user", "comando_spegni": "shutdown_command",
 }
 KEYS_EN_IT = {v: k for k, v in KEYS_IT_EN.items()}
 
@@ -159,7 +161,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
@@ -1265,7 +1267,8 @@ def self_info(disk_path=None):
 def collect_devices():
     out = []
     for d in CFG.get("dispositivi", []):
-        item = {"id": d.get("id"), "nome": d["nome"], "descr": d.get("descr", ""), "wol": bool(d.get("mac"))}
+        item = {"id": d.get("id"), "nome": d["nome"], "descr": d.get("descr", ""), "wol": bool(d.get("mac")),
+                "spegni": bool(d.get("ssh_utente")) and not d.get("questo")}
         if d.get("questo"):
             item["online"] = True
             item.update(self_info())
@@ -1296,6 +1299,50 @@ def wake(dev_id):
             pass
     s.close()
     add_event("wake", d["nome"], "info")
+    save_state()
+
+
+# ------------------------------------------------- spegnimento via SSH / shutdown
+# Hommet ha una sua chiave SSH (creata la prima volta, in data/ssh). La parte pubblica va copiata sul PC.
+# Hommet has its own SSH key (created the first time, in data/ssh). Its public part goes on the PC.
+SSH_DIR = os.path.join(DATA_DIR, "ssh")
+SSH_KEY = os.path.join(SSH_DIR, "hommet_ed25519")
+
+
+def ssh_public_key():
+    if not os.path.exists(SSH_KEY):
+        os.makedirs(SSH_DIR, exist_ok=True)
+        os.chmod(SSH_DIR, 0o700)
+        try:
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "hommet", "-f", SSH_KEY],
+                           check=True, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        except FileNotFoundError:
+            raise RuntimeError(L("ssh non è installato (usa l'immagine Docker di Hommet)", "ssh is not installed (use the Hommet Docker image)"))
+    with open(SSH_KEY + ".pub", encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def shutdown(dev_id):
+    d = next((x for x in CFG.get("dispositivi", []) if x.get("id") == dev_id and x.get("ssh_utente") and x.get("ip")), None)
+    if not d:
+        raise ValueError(L("dispositivo sconosciuto", "unknown device"))
+    ssh_public_key()  # crea la chiave se manca / create the key if missing
+    cmd = d.get("comando_spegni") or "shutdown /s /t 0"  # Windows; Linux: sudo poweroff
+    try:
+        r = subprocess.run(["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                            "-o", "UserKnownHostsFile=" + os.path.join(SSH_DIR, "known_hosts"), "-o", "ConnectTimeout=6",
+                            f"{d['ssh_utente']}@{d['ip']}", cmd],
+                           timeout=20, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(L("il PC non risponde", "the PC is not responding"))
+    if r.returncode not in (0, 255) or (r.returncode == 255 and "closed" not in r.stderr):  # 255 + "closed": si è già spento / already shutting down
+        err = (r.stderr.strip().splitlines() or [""])[-1]
+        if "Permission denied" in err:
+            err = L("chiave non accettata: copia la chiave di Hommet sul PC", "key not accepted: copy Hommet's key to the PC")
+        elif "Connection refused" in err or "timed out" in err:
+            err = L("SSH non attivo sul PC", "SSH is not running on the PC")
+        raise RuntimeError(err or L(f"errore {r.returncode}", f"error {r.returncode}"))
+    add_event("shutdown", d["nome"], "info")
     save_state()
 
 
@@ -1887,6 +1934,12 @@ class Handler(BaseHTTPRequestHandler):
                 wake(body.get("id"))
                 threading.Timer(20, lambda: _wake.get("dispositivi") and _wake["dispositivi"].set()).start()
                 return self._send(200, b'{"ok":true}', "application/json")
+            if path == "/api/spegni":
+                shutdown(body.get("id"))
+                threading.Timer(30, lambda: _wake.get("dispositivi") and _wake["dispositivi"].set()).start()
+                return self._send(200, b'{"ok":true}', "application/json")
+            if path == "/api/chiave_ssh":
+                return self._send(200, json.dumps({"chiave": ssh_public_key()}).encode(), "application/json")
             if path == "/api/riavvia":
                 restart_app(body.get("app"))
                 return self._send(200, b'{"ok":true}', "application/json")

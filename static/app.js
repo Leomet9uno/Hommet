@@ -325,7 +325,8 @@ function renderDevices() {
       return `<button class="power" data-wake="${esc(x.id)}"><span class="pb">${POWER}</span><span><span class="t1">${esc(x.nome)}</span><br><span class="t2" data-wl>${T("Spento · tocca per accendere", "Off · tap to power on")}</span></span></button>`;
     }
     const st = x.online ? '<span class="on">online</span>' : x.online === false ? `<span class="off">${T("spento", "off")}</span>` : '<span class="off">?</span>';
-    return `<div class="dv" title="${esc(x.descr)}"><div><div class="t1">${esc(x.nome)}</div><div class="t2 hl">${sub}</div></div>${st}</div>`;
+    const off = x.online && x.spegni ? `<button class="offbtn" data-shutdown="${esc(x.id)}" data-label="${T("Spegni", "Shut down")}" title="${T("Spegni", "Shut down")} ${esc(x.nome)}">${T("Spegni", "Shut down")}</button>` : "";
+    return `<div class="dv" title="${esc(x.descr)}"><div><div class="t1">${esc(x.nome)}</div><div class="t2 hl">${sub}</div></div><div class="dvr">${off}${st}</div></div>`;
   }).join("");
   const chip = warns.length ? `<span class="chip amber" title="${esc(warns.join(" · "))}">${T("attenzione", "warning")}</span>` : "";
   return card("w-dev", title, chip, rows, "devc");
@@ -373,6 +374,7 @@ const EVENTS = {
   bak_ok: n => T(`${/^backup/i.test(n) ? n : "Backup " + n} completato`, `${/^backup/i.test(n) ? n : "Backup " + n} completed`),
   bak_ko: n => T(`${/^backup/i.test(n) ? n : "Backup " + n} non riuscito`, `${/^backup/i.test(n) ? n : "Backup " + n} failed`),
   wake: n => T(`Accensione ${n} inviata`, `Power-on sent to ${n}`),
+  shutdown: n => T(`${n} spento da Hommet`, `${n} shut down from Hommet`),
   restart: n => T(`${n} riavviato`, `${n} restarted`),
   restart_auto: n => T(`${n} riavviato in automatico`, `${n} restarted automatically`),
   restart_fail: n => T(`Riavvio automatico di ${n} non riuscito`, `Automatic restart of ${n} failed`),
@@ -616,9 +618,28 @@ async function saveLayout(l) {
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-settings]")) { e.preventDefault(); return window.openSetup && window.openSetup(false); }
   const lk = !EDIT && e.target.closest(".card.linked[data-href]");
-  if (lk && !e.target.closest("a,button,[data-restart],[data-wake],input")) {
+  if (lk && !e.target.closest("a,button,[data-restart],[data-wake],[data-shutdown],input")) {
     if (window.getSelection && String(window.getSelection())) return;
     location.href = lk.dataset.href;
+    return;
+  }
+  const sd = e.target.closest("[data-shutdown]");
+  if (sd && D) {
+    e.preventDefault(); e.stopPropagation();
+    if (sd.dataset.busy) return;
+    if (!sd.classList.contains("ask")) {
+      sd.classList.add("ask"); sd.textContent = T("Sicuro? Tocca ancora", "Sure? Tap again");
+      setTimeout(() => { if (sd.classList.contains("ask")) { sd.classList.remove("ask"); sd.textContent = sd.dataset.label; } }, 4000);
+      return;
+    }
+    sd.classList.remove("ask"); sd.dataset.busy = "1"; sd.textContent = T("Spegnimento…", "Shutting down…");
+    try {
+      const res = await api("/api/spegni", { id: sd.dataset.shutdown });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.errore || "error");
+      sd.textContent = T("Si sta spegnendo", "Shutting down");
+      setTimeout(load, 30000);
+    } catch (err) { sd.textContent = T("Non riuscito: ", "Failed: ") + err.message; delete sd.dataset.busy; setTimeout(() => { sd.textContent = sd.dataset.label; }, 8000); }
     return;
   }
   const r = e.target.closest("[data-restart]");

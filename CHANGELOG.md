@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7
+- **Shut down a PC** from the Devices widget, over SSH with Hommet's own key (no password stored). Set the SSH user in setup step 3 and copy the key shown there; see README.
+
 ## 0.6.1
 - Edit mode shows the real sizes (S/M/L); rows are filled only in the normal view.
 - Edit mode: the buttons sit on the right of the widget title, so the content is no longer pushed down and cut.

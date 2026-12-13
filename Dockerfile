@@ -3,7 +3,7 @@ LABEL org.opencontainers.image.title="Hommet" \
       org.opencontainers.image.description="A beautiful, lightweight homescreen for your home lab" \
       org.opencontainers.image.source="https://github.com/Leomet9uno/Hommet" \
       org.opencontainers.image.licenses="MIT"
-RUN apk add --no-cache tzdata
+RUN apk add --no-cache tzdata openssh-client
 WORKDIR /app
 COPY server.py ./
 COPY static ./static

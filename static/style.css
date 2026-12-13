@@ -602,3 +602,11 @@ html.free,html.free body{height:auto!important;overflow:auto!important}
 .adg.w1 .adtop>.t2{flex-basis:100%;text-align:left}
 .adg.w1 .adtop>.t2 br{display:none}
 .adg.w1 .adtopl{order:3;flex:1 1 100%;max-width:none;margin:8px 0 0}
+/* 0.7 — spegnere un dispositivo / shut down a device */
+.dvr{display:flex;align-items:center;gap:10px;flex:none}
+.offbtn{border:1px solid rgba(255,245,230,.14);background:none;color:var(--soft);border-radius:99px;padding:4px 10px;font:550 11.5px G,sans-serif;cursor:pointer;white-space:nowrap}
+.offbtn:hover{color:var(--ink);border-color:rgba(255,245,230,.3)}
+.offbtn.ask{background:rgba(240,122,98,.18);border-color:rgba(240,122,98,.4);color:var(--coral-ink)}
+.sshk{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.sshv{font-size:11px;word-break:break-all;background:rgba(255,245,230,.05);border-radius:10px;padding:8px 10px;user-select:all}
+.sshk .mini{align-self:flex-start}

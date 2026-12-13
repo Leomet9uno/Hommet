@@ -118,6 +118,25 @@ Hommet è gratuito e open source. Se ti è utile, puoi offrirmi un caffè:
 
 Poi, in ⚙ → App e dispositivi, scrivi in **Agente salute** di quel dispositivo `http://<ip-del-dispositivo>:9101/`.
 
+### Spegnere un PC
+
+Hommet può spegnere un computer via SSH, con una sua chiave (nessuna password salvata). Nella configurazione ⚙, passo 3, scrivi l'**Utente SSH** del dispositivo: Hommet ti mostra la sua chiave pubblica. Accanto al dispositivo acceso compare il pulsante **Spegni** (si tocca due volte per confermare).
+
+**Windows 10/11** (una volta sola):
+1. Impostazioni → Sistema → Funzionalità facoltative → Aggiungi una funzionalità → **Server OpenSSH** → Installa.
+2. Apri **PowerShell come amministratore** e scrivi:
+   ```powershell
+   Start-Service sshd; Set-Service sshd -StartupType Automatic
+   ```
+3. Sempre in quella PowerShell, incolla la chiave di Hommet (la copi col pulsante **Copia**) al posto di `CHIAVE`:
+   ```powershell
+   Add-Content -Path C:\ProgramData\ssh\administrators_authorized_keys -Value "CHIAVE"
+   icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "*S-1-5-32-544:F" /grant "*S-1-5-18:F"
+   ```
+4. L'utente SSH è il tuo nome utente di Windows (il nome della cartella in `C:\Users`, oppure scrivi `whoami` in PowerShell: è la parte dopo `\`). L'account deve essere amministratore.
+
+**Linux**: aggiungi la chiave a `~/.ssh/authorized_keys` dell'utente e come comando metti `sudo poweroff` (l'utente deve poter usare `sudo poweroff` senza password).
+
 ## Sicurezza
 
 - Hommet è pensato per la **rete di casa** (o una VPN come Tailscale/WireGuard). Non esporlo direttamente su internet.
