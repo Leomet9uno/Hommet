@@ -113,6 +113,25 @@ sudo systemctl daemon-reload && sudo systemctl enable --now salute
 
 Then, in ⚙ → Apps and devices, set that device's **Health agent** to `http://<device-ip>:9101/`.
 
+### Shutting down a PC
+
+Hommet can shut down a computer over SSH, with its own key (no password stored). In the ⚙ setup, step 3, fill in **SSH user** for the device: Hommet then shows its public key. A **Shut down** button appears next to the device when it is online (tap twice to confirm).
+
+**Windows 10/11** (once):
+1. Settings → System → Optional features → Add a feature → **OpenSSH Server** → Install.
+2. Open **PowerShell as administrator** and run:
+   ```powershell
+   Start-Service sshd; Set-Service sshd -StartupType Automatic
+   ```
+3. Still in that PowerShell, paste Hommet's key (copy it with the **Copy** button) in place of `KEY`:
+   ```powershell
+   Add-Content -Path C:\ProgramData\ssh\administrators_authorized_keys -Value "KEY"
+   icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "*S-1-5-32-544:F" /grant "*S-1-5-18:F"
+   ```
+4. The SSH user is your Windows user name (the folder name in `C:\Users`, or type `whoami` in PowerShell: the part after `\`). The account must be an administrator.
+
+**Linux**: add the key to `~/.ssh/authorized_keys` of the user and set the command to `sudo poweroff` (the user needs passwordless sudo for `poweroff`).
+
 ## Security
 
 - Hommet is meant for your **home network** (or a VPN like Tailscale/WireGuard). Don't expose it directly to the internet.

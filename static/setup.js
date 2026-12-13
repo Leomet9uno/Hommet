@@ -147,6 +147,7 @@
     const devs = c.dispositivi.map((d, i) => `<div class="arow dev">${field(Tx("Nome", "Name"), `dispositivi.${i}.nome`, d.nome)}${field("IP", `dispositivi.${i}.ip`, d.ip, { mono: 1 })}
       ${field(Tx("MAC (per accenderlo)", "MAC (to power on)"), `dispositivi.${i}.mac`, d.mac, { mono: 1, ph: "aa:bb:cc:dd:ee:ff" })}${field(Tx("Descrizione", "Description"), `dispositivi.${i}.descr`, d.descr)}
       ${field(Tx("Agente salute (facoltativo)", "Health agent (optional)"), `dispositivi.${i}.salute`, d.salute, { mono: 1, ph: "http://…:9101/" })}
+      ${d.questo ? "" : `${field(Tx("Utente SSH (per spegnerlo)", "SSH user (to shut it down)"), `dispositivi.${i}.ssh_utente`, d.ssh_utente, { mono: 1, ph: Tx("es. leonardo", "e.g. alex") })}${d.ssh_utente ? field(Tx("Comando per spegnere", "Shutdown command"), `dispositivi.${i}.comando_spegni`, d.comando_spegni, { mono: 1, ph: "shutdown /s /t 0" }) : ""}`}
       <label class="sf chk"><input type="checkbox" data-chk="questo.${i}" ${d.questo ? "checked" : ""}><span>${Tx("È questo server", "This server")}</span></label>
       <button class="mini" data-del="dispositivi.${i}">✕</button></div>`).join("");
     return `<div class="shead"><div><div class="eyebrow">${Tx("App e dispositivi", "Apps and devices")}</div><h2>${Tx("Le tue <em>scorciatoie.</em>", "Your <em>shortcuts.</em>")}</h2></div>
@@ -154,7 +155,9 @@
       <div class="s3"><div class="col">${apps}<button class="mini add" data-add="group">+ ${Tx("Aggiungi gruppo", "Add group")}</button></div>
       <div class="col"><div class="card grpc"><div class="eyebrow" style="margin-bottom:10px">${Tx("Dispositivi", "Devices")}</div>${devs}
       <div class="sres"><button class="mini add" data-add="dev">+ ${Tx("Dispositivo", "Device")}</button></div>
-      ${field(Tx("Broadcast per accendere (Wake-on-LAN)", "Wake-on-LAN broadcast"), "rete.broadcast", (c.rete || {}).broadcast, { mono: 1, ph: "192.168.1.255" })}</div></div></div>`;
+      ${field(Tx("Broadcast per accendere (Wake-on-LAN)", "Wake-on-LAN broadcast"), "rete.broadcast", (c.rete || {}).broadcast, { mono: 1, ph: "192.168.1.255" })}
+      ${c.dispositivi.some(d => d.ssh_utente) ? `<div class="sshk"><div class="t2">${Tx("Chiave di Hommet da copiare sul PC (vedi README, \"Spegnere un PC\"). Non è segreta.", "Hommet's key to copy to the PC (see README, \"Shutting down a PC\"). It is not secret.")}</div>
+        <div class="sshv mono" id="sshkey">${W.sshKey ? e(W.sshKey) : Tx("…", "…")}</div><button class="mini" data-copykey>${Tx("Copia", "Copy")}</button></div>` : ""}</div></div></div>`;
   }
   function step4() {
     const on = SERVICES.filter(s => isOn(s.id));
@@ -169,6 +172,14 @@
   }
 
   const STEPS = [step1, step2, step3, step4];
+  async function loadSshKey() {
+    if (W.sshKey || W.sshLoading) return;
+    W.sshLoading = true;
+    try { const r = await post("/api/chiave_ssh", {}); const j = await r.json(); W.sshKey = j.chiave || (j.errore ? "⚠ " + j.errore : ""); }
+    catch (err) { W.sshKey = ""; }
+    W.sshLoading = false;
+    const el = document.getElementById("sshkey"); if (el) el.textContent = W.sshKey;
+  }
   function draw() {
     const names = [Tx("Benvenuto", "Welcome"), Tx("Servizi", "Services"), Tx("App e dispositivi", "Apps & devices"), Tx("Riepilogo", "Summary")];
     const brand = (W.cfg.nome || "Hommet").split(" ");
@@ -181,6 +192,7 @@
     document.getElementById("tab").style.display = "none";
     document.getElementById("app").classList.add("plain");
     document.documentElement.classList.add("free");
+    if (W.step === 2 && (W.cfg.dispositivi || []).some(d => d.ssh_utente)) loadSshKey();
   }
 
   // ---------------------------------------------------------------- dati / data
@@ -208,6 +220,7 @@
     if (!window.SETUP_OPEN) return;
     const t = ev.target;
     if (t.dataset.chk === "riavvio") { W.cfg.riavvio_automatico = W.cfg.riavvio_automatico || { minuti: 5 }; W.cfg.riavvio_automatico.attivo = t.checked; }
+    else if (t.dataset.p && t.dataset.p.endsWith(".ssh_utente")) draw(); // mostra comando e chiave / show command and key
     else if (t.dataset.chk && t.dataset.chk.startsWith("questo.")) { const i = +t.dataset.chk.split(".")[1]; W.cfg.dispositivi.forEach((d, j) => { if (j === i) d.questo = t.checked; else if (t.checked) delete d.questo; }); draw(); }
   });
 
@@ -288,6 +301,14 @@
     const b = ev.target.closest("button");
     if (!b) return;
     if (b.dataset.lang) { setLang(b.dataset.lang); draw(); return; }
+    if (b.hasAttribute("data-copykey")) {
+      const el = document.getElementById("sshkey"), rg = document.createRange();
+      rg.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+      let ok = false; try { ok = document.execCommand("copy"); } catch (err) {}
+      if (!ok && navigator.clipboard) { try { await navigator.clipboard.writeText(el.textContent); ok = true; } catch (err) {} }
+      b.textContent = ok ? Tx("Copiata ✓", "Copied ✓") : Tx("Selezionata: premi Ctrl+C", "Selected: press Ctrl+C");
+      return;
+    }
     if (b.dataset.tog) { toggle(b.dataset.tog); draw(); return; }
     if (b.dataset.test) { runTest(b.dataset.test, +(b.dataset.i || 0)); return; }
     if (b.dataset.add) {
