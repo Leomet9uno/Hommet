@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+- **App restart is reliable**: Hommet waits for TrueNAS to finish and shows the real error if it fails; a stopped or crashed app is started instead of redeployed.
+- **Automatic restart retries**: up to 3 attempts per outage with growing waits (e.g. 5, then +10, then +20 minutes), so a NAS reboot no longer uses up the only attempt while apps are still starting. An app that is already starting is left alone.
+
 ## 0.7
 - **Shut down a PC** from the Devices widget, over SSH with Hommet's own key (no password stored). Set the SSH user in setup step 3 and copy the key shown there; see README.
 
