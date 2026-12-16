@@ -1,4 +1,4 @@
-FROM python:3.13-alpine
+FROM mirror.gcr.io/library/python:3.13-alpine
 LABEL org.opencontainers.image.title="Hommet" \
       org.opencontainers.image.description="A beautiful, lightweight homescreen for your home lab" \
       org.opencontainers.image.source="https://github.com/Leomet9uno/Hommet" \
