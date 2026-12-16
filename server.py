@@ -161,7 +161,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
@@ -1348,6 +1348,7 @@ def shutdown(dev_id):
 
 # --------------------------------------------------------- riavvio delle app
 P.setdefault("riavvii", {})  # nome app TrueNAS -> ts ultimo riavvio
+P.setdefault("tentativi", {})  # nome app -> {giu_da, n, t}: tentativi automatici per guasto
 
 
 def telegram(testo):
@@ -1370,14 +1371,55 @@ def app_by_truenas(name):
     return None
 
 
+RESTART_TRIES = 3          # tentativi automatici per ogni guasto / automatic attempts per outage
+_restarting = set()        # app con un riavvio in corso / apps being restarted right now
+
+
+def _tn_job(tn, jid, limit=300):
+    """Aspetta la fine di un job TrueNAS e solleva l'errore vero se fallisce.
+    Waits for a TrueNAS job to finish and raises its real error if it fails."""
+    if not isinstance(jid, int):
+        return
+    end = time.time() + limit
+    while time.time() < end:
+        j = tn.call("core.get_jobs", [[["id", "=", jid]], {"select": ["state", "error"]}])
+        st = (j[0].get("state") if j else None) or ""
+        if st == "SUCCESS":
+            return
+        if st in ("FAILED", "ABORTED"):
+            err = (j[0].get("error") or st).strip().splitlines()
+            raise TrueNASError((err[-1] if err else st)[:180])
+        time.sleep(3)
+    raise TrueNASError(L("TrueNAS non ha finito in tempo, controlla l'app", "TrueNAS did not finish in time, check the app"))
+
+
 def restart_app(name, auto=False):
+    """Riavvia (o avvia, se è ferma) un'app TrueNAS e aspetta l'esito.
+    Ritorna False se l'app sta già partendo (niente da fare).
+    Restarts (or starts, if stopped) a TrueNAS app and waits for the result.
+    Returns False if the app is already starting."""
     global _dirty
     a = app_by_truenas(name)
     if not a:
         raise ValueError("app sconosciuta")
-    c = CFG.get("truenas", {})
-    with TrueNASWS(c.get("url", ""), tn_key()) as tn:
-        tn.call("app.redeploy", [name])
+    if name in _restarting:
+        raise RuntimeError(L("riavvio già in corso", "restart already in progress"))
+    _restarting.add(name)
+    try:
+        c = CFG.get("truenas", {})
+        with TrueNASWS(c.get("url", ""), tn_key()) as tn:
+            q = tn.call("app.query", [[["name", "=", name]], {"select": ["name", "state"]}])
+            if not q:
+                raise TrueNASError(L(f"app {name} non trovata su TrueNAS", f"app {name} not found on TrueNAS"))
+            st = (q[0].get("state") or "").upper()
+            if st == "DEPLOYING":
+                if auto:
+                    return False
+                raise RuntimeError(L("sta già partendo, attendi un paio di minuti", "it is already starting, wait a couple of minutes"))
+            method = "app.start" if st in ("STOPPED", "CRASHED") else "app.redeploy"
+            _tn_job(tn, tn.call(method, [name]))
+    finally:
+        _restarting.discard(name)
     with LOCK:
         P["riavvii"][name] = time.time()
         _dirty = True
@@ -1386,6 +1428,29 @@ def restart_app(name, auto=False):
     telegram(L(f"🔄 Hommet: {a['nome']} riavviato" + (" in automatico perché non rispondeva." if auto else " dalla homescreen."),
                f"🔄 Hommet: {a['nome']} restarted" + (" automatically because it was not responding." if auto else " from the homescreen.")))
     threading.Timer(60, lambda: _wake.get("kuma") and _wake["kuma"].set()).start()
+    return True
+
+
+def _auto_restart(a, giu_da, n):
+    """Un tentativo automatico, in un thread a parte (il riavvio può durare minuti).
+    One automatic attempt, in its own thread (a restart can take minutes)."""
+    global _dirty
+    name = a["truenas"]
+    try:
+        if restart_app(name, auto=True) is False:  # sta già partendo: non conta come tentativo
+            with LOCK:
+                P["tentativi"][name] = {"giu_da": giu_da, "n": n - 1, "t": time.time()}
+            return
+    except Exception as e:
+        with LOCK:
+            P["riavvii"][name] = time.time()
+            _dirty = True
+        log(f"riavvio di {a['nome']} non riuscito ({n}/{RESTART_TRIES}): {short_err(e)}")
+        if n >= RESTART_TRIES:
+            add_event("restart_fail", a["nome"], "errore")
+            telegram(L(f"⚠️ Hommet: non sono riuscito a riavviare {a['nome']} dopo {n} tentativi ({short_err(e)}).",
+                       f"⚠️ Hommet: could not restart {a['nome']} after {n} attempts ({short_err(e)})."))
+        save_state()
 
 
 def auto_restart_check():
@@ -1394,25 +1459,28 @@ def auto_restart_check():
         return
     wait = cfg.get("minuti", 5) * 60
     mons = ((SOURCES.get("kuma") or {}).get("data") or {}).get("monitor", [])
+    P.setdefault("tentativi", {})
+    nm = lambda v: re.sub(r"[^a-z0-9]", "", v.lower())
     for g in CFG.get("app", []):
         for a in g.get("app", []):
-            if not a.get("truenas") or not a.get("monitor"):
+            name = a.get("truenas")
+            if not name or not a.get("monitor") or name in _restarting:
                 continue
-            nm = lambda v: re.sub(r"[^a-z0-9]", "", v.lower())
             m = next((x for x in mons if nm(a["monitor"]) in nm(x["nome"])), None)
             if not m or m.get("stato") != 0 or not m.get("giu_da"):
                 continue
-            last = P["riavvii"].get(a["truenas"], 0)
-            if time.time() - m["giu_da"] >= wait and last < m["giu_da"]:  # un solo tentativo per guasto
-                log(f"riavvio automatico di {a['nome']}")
-                try:
-                    restart_app(a["truenas"], auto=True)
-                except Exception as e:
-                    with LOCK:
-                        P["riavvii"][a["truenas"]] = time.time()
-                    add_event("restart_fail", a["nome"], "errore")
-                    telegram(L(f"⚠️ Hommet: non sono riuscito a riavviare {a['nome']} ({short_err(e)}).",
-                               f"⚠️ Hommet: could not restart {a['nome']} ({short_err(e)})."))
+            giu = m["giu_da"]
+            tr = P["tentativi"].get(name) or {}
+            if tr.get("giu_da") != giu:  # guasto nuovo / new outage
+                tr = {"giu_da": giu, "n": 0, "t": 0}
+            n = tr["n"]
+            # 1° tentativo dopo "minuti", poi attese doppie (es. 5, +10, +20 min) / first after "minutes", then doubling
+            if n >= RESTART_TRIES or time.time() - giu < wait or time.time() - tr["t"] < wait * (2 ** n if n else 0):
+                continue
+            with LOCK:
+                P["tentativi"][name] = {"giu_da": giu, "n": n + 1, "t": time.time()}
+            log(f"riavvio automatico di {a['nome']} (tentativo {n + 1}/{RESTART_TRIES})")
+            threading.Thread(target=_auto_restart, args=(a, giu, n + 1), daemon=True).start()
 
 
 def collect_kuma_and_restart():

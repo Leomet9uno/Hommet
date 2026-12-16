@@ -658,7 +658,7 @@ document.addEventListener("click", async e => {
       const res = await api("/api/riavvia", { app: r.dataset.restart });
       const j = await res.json();
       if (!res.ok) throw new Error(j.errore || "error");
-      r.textContent = isBadge ? "✓" : T("Riavvio avviato, attendi un minuto", "Restart started, wait a minute");
+      r.textContent = isBadge ? "✓" : T("Riavviato, torna verde tra poco", "Restarted, it will turn green shortly");
       setTimeout(load, 5000);
     } catch (err) { r.textContent = isBadge ? "✕" : T("Non riuscito: ", "Failed: ") + err.message; delete r.dataset.busy; }
     return;
