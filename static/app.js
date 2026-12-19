@@ -174,13 +174,13 @@ function renderHero() {
 // ------------------------------------------------------------ tema Giornale / Journal theme
 // la prima pagina di un quotidiano: un titolo che riassume la casa, poi le "colonne"
 // a newspaper front page: one headline that sums up the home, then the "columns"
-const THEMES = ["classic", "journal"];
+const THEMES = ["classic", "journal", "breath"];
 const theme = () => (D && THEMES.includes(D.tema) ? D.tema : "classic");
 function applyTheme(t) {
   THEMES.forEach(x => document.documentElement.classList.toggle("t-" + x, x === t && x !== "classic"));
   try { localStorage.setItem("hommet_tema", t); } catch (e) {}
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.content = t === "journal" ? "#F4EFE6" : "#11100E";
+  if (m) m.content = t === "journal" ? "#F4EFE6" : t === "breath" ? "#0B1412" : "#11100E";
 }
 function journalHeadline(p) {
   const h = new Date().getHours();
@@ -204,6 +204,53 @@ function renderJournalHead() {
       <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div></header>
     <div class="jfront"><div class="jmain"><div class="jkick">${greeting(now.getHours())}${who ? `, ${esc(who)}` : ""}.${nasState ? ` <span>${nasState}</span>` : ""}</div>
       <h1 class="jh">${journalHeadline(p)}</h1><p class="lede">${p.msg}</p>${p.cta}</div>${renderRings()}</div>`;
+}
+
+// ------------------------------------------------------------ tema Respiro / Breath theme
+// un cerchio al centro che "respira" piano quando va tutto bene e accelera se qualcosa non va
+// a ring in the middle that "breathes" slowly when all is well and speeds up when something is wrong
+function breathChips() {
+  const out = [], chip = (go, cls, html) => out.push(`<a class="rchip ${cls}" data-goto="${go}" style="--i:${out.length}"><i></i>${html}</a>`);
+  const all = blockers().filter(x => x.ok);
+  if (isActive("adg") && all.length) chip("w-adg", "", `<b>${num(all.reduce((a, x) => a + (x.bloccate || 0), 0))}</b> ${T("pubblicità fermate", "ads blocked")}`);
+  const t = src("truenas").data, sc = src("scrutiny").data;
+  if (isActive("nas") && t) chip("w-nas", t.allarmi.some(a => !a.lieve) ? "warn" : "", `NAS <b>${dec(tib(t.usato), 1)}</b> / ${dec(tib(t.totale), 1)} TiB`);
+  if (sc && sc.temp_max) chip("w-nas", sc.guasti ? "ko" : sc.temp_max >= 50 ? "warn" : "", `${T("dischi", "disks")} <b>${sc.temp_max}°</b>`);
+  const bak = ((src("backup").data || {}).attivita || []).filter(a => a.attiva);
+  if (isActive("bak") && bak.length) { const ko = bak.some(a => a.stato === "FAILED" || a.stato === "ABORTED"); chip("w-bak", ko ? "ko" : "", ko ? T("backup <b>non riuscito</b>", "backup <b>failed</b>") : T("backup <b>ok</b>", "backup <b>ok</b>")); }
+  const dv = (src("dispositivi").data || {}).lista || [];
+  if (dv.length) chip("w-dev", "", `<b>${dv.filter(x => x.online).length}</b> ${T("dispositivi accesi", "devices on")}`);
+  const ev = ((src("calendario").data || {}).eventi || [])[0];
+  if (ev) { const d = new Date(ev.inizio), today = new Date().toDateString() === d.toDateString(); chip("w-cal", "", `${today ? T("oggi", "today") : `${d.getDate()} ${MONTHS()[d.getMonth()]}`} <b>${ev.tutto_il_giorno ? "" : hhmm(d)}</b> ${esc(ev.titolo)}`); }
+  const doc = ((src("paperless").data || {}).documenti || [])[0];
+  if (doc) chip("w-doc", "", `${T("nuovo", "new")}: <b>${esc(doc.titolo.length > 28 ? doc.titolo.slice(0, 27) + "…" : doc.titolo)}</b>`);
+  return out.join("");
+}
+// la pagina si ridisegna (es. ogni minuto per l'ora): il respiro riprende dallo stesso punto, senza scatti
+// the page is rebuilt (e.g. every minute for the clock): the breathing resumes at the same point, no jump
+function syncPhase() {
+  const now = performance.now();
+  document.querySelectorAll(".rr, .rchip").forEach(el => {
+    const cs = getComputedStyle(el), durs = cs.animationDuration.split(","), base = (el.dataset.d ??= cs.animationDelay);
+    const bases = base.split(",");
+    el.style.animationDelay = durs.map((d, i) => { const ms = parseFloat(d) * 1000, b = parseFloat(bases[i] || bases[0]) * 1000; return ms ? `${-((now - b) % ms)}ms` : bases[i] || "0s"; }).join(",");
+  });
+}
+function renderBreathHead() {
+  const now = new Date(), p = heroParts(), who = D.persona || "";
+  const mons = monitors(), on = mons.filter(m => m.stato === 1 || m.stato === 3).length;
+  const state = p.down.length || p.bakKo.length ? "ko" : p.gravi.length || blockers().some(x => !x.ok) ? "warn" : "ok";
+  const word = state === "ok" ? T("La casa<br>respira.", "Home is<br>breathing.")
+    : p.down.length === 1 ? T(`${esc(p.down[0].nome)}<br>non risponde.`, `${esc(p.down[0].nome)}<br>is down.`)
+    : state === "ko" ? T("Qualcosa<br>non va.", "Something's<br>wrong.") : T("Quasi tutto<br>bene.", "Almost<br>all good.");
+  const sub = [mons.length ? T(`${on} servizi su ${mons.length}`, `${on} of ${mons.length} services`) : "", p.bakKo.length ? T("backup non riuscito", "backup failed") : ""].filter(Boolean).join(" · ");
+  return `<div class="rtop" id="top"><span class="rbrand">${esc(D.nome || "Hommet")}</span><span class="rclock mono" id="clock">${longDate(now)}</span>
+      <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
+      <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>
+    <section class="rhero s-${state}"><div class="rorb"><i class="rr r3"></i><i class="rr r2"></i><i class="rr r1"></i>
+      <div class="rcore"><div class="rgreet">${T("Ciao", "Hi")}${who ? ` ${esc(who)}` : ""}</div><div class="rword">${word}</div>${sub ? `<div class="rsub">${sub}</div>` : ""}</div></div>
+      ${state === "ok" ? "" : `<p class="lede">${p.msg}</p>${p.cta}`}
+      <div class="rchips">${breathChips()}</div><div class="rhint">${T("tocca un bollino per i dettagli", "tap a chip for details")}</div></section>`;
 }
 
 function findAppUrl(n) { const a = allApps().find(x => norm(x.nome).startsWith(norm(n))); return a && a.url; }
@@ -658,6 +705,13 @@ async function saveLayout(l) {
 
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-settings]")) { e.preventDefault(); return window.openSetup && window.openSetup(false); }
+  const go = e.target.closest("[data-goto]");
+  if (go) {
+    e.preventDefault();
+    const el = document.getElementById(go.dataset.goto);
+    if (el) { window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 24, behavior: "smooth" }); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+    return;
+  }
   if (e.target.closest("[data-theme-next]") && D) {
     e.preventDefault();
     const prev = theme(), next = THEMES[(THEMES.indexOf(prev) + 1) % THEMES.length];
@@ -729,6 +783,14 @@ document.addEventListener("click", async e => {
   render();
 });
 
+// luce che segue il puntatore sui riquadri (tema Respiro) / spotlight following the pointer on cards (Breath theme)
+document.addEventListener("pointermove", e => {
+  if (!document.documentElement.classList.contains("t-breath")) return;
+  const c = e.target.closest && e.target.closest(".card");
+  if (!c) return;
+  const r = c.getBoundingClientRect();
+  c.style.setProperty("--mx", `${e.clientX - r.left}px`); c.style.setProperty("--my", `${e.clientY - r.top}px`);
+}, { passive: true });
 document.addEventListener("pointerdown", e => {
   const h = e.target.closest("[data-drag]");
   if (!h || !EDIT) return;
@@ -753,6 +815,7 @@ document.addEventListener("pointerup", endDrag);
 document.addEventListener("pointercancel", endDrag);
 
 // ------------------------------------------------------------------ disegno / render
+let lastTheme = null, introT = null;
 let lastHtml = "", lastNode = null, lastScroll = 0, touching = false, pendingRender = null;
 addEventListener("scroll", () => { lastScroll = Date.now(); }, { passive: true });
 addEventListener("touchstart", () => { touching = true; }, { passive: true });
@@ -770,7 +833,7 @@ function render() {
   const active = document.activeElement && document.activeElement.id === "q" ? document.getElementById("q").value : null;
   const th = theme();
   applyTheme(th);
-  const head = th === "journal" ? renderJournalHead() : renderTop() + `<div class="heroRow">${renderHero()}${renderRings()}</div>`;
+  const head = th === "journal" ? renderJournalHead() : th === "breath" ? renderBreathHead() : renderTop() + `<div class="heroRow">${renderHero()}${renderRings()}</div>`;
   const html = head +
     renderApps() +
     renderBento() + renderEditBar();
@@ -792,6 +855,12 @@ function render() {
   if (active !== null) { const q = document.getElementById("q"); q.value = active; q.focus(); }
   bind();
   fitLists();
+  if (th === "breath" && th === lastTheme) syncPhase(); // non durante l'ingresso / not during the intro
+  if (th !== lastTheme) { // animazione d'ingresso solo all'apertura o al cambio tema / intro only on open or theme change
+    lastTheme = th;
+    document.documentElement.classList.add("intro");
+    clearTimeout(introT); introT = setTimeout(() => document.documentElement.classList.remove("intro"), 2600);
+  }
   if (firstRender) {
     firstRender = false;
     setTimeout(() => { try { localStorage.setItem(LAST_SEEN_KEY, String(Date.now() / 1000)); } catch (e) {} }, 15000);

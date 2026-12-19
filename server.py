@@ -76,7 +76,7 @@ KEYS_IT_EN = {
     # 0.7: spegnimento via SSH / shutdown over SSH
     "ssh_utente": "ssh_user", "comando_spegni": "shutdown_command",
     # 0.8: temi / themes
-    "tema": "theme",  # valori / values: "classic", "journal"
+    "tema": "theme",  # valori / values: "classic", "journal", "breath"
 }
 KEYS_EN_IT = {v: k for k, v in KEYS_IT_EN.items()}
 
@@ -163,7 +163,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
@@ -1588,7 +1588,7 @@ def build_payload():
         "attivi": active_widgets(),
         "primo_avvio": first_run(),
         "lingua": CFG.get("lingua"),  # None al primo avvio: la pagina usa la lingua del browser
-        "tema": CFG.get("tema") if CFG.get("tema") in ("classic", "journal") else "classic",
+        "tema": CFG.get("tema") if CFG.get("tema") in ("classic", "journal", "breath") else "classic",
         "link_truenas": _link("truenas", "truenas"),
         "link_uptime": _link("uptime_kuma", "uptime"),
         "link_adguard": _link("adguard", "adguard"),
@@ -2030,7 +2030,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, b'{"ok":true}', "application/json")
             if path == "/api/tema":  # cambio tema al volo, senza riavvio / switch theme live, no restart
                 t = body.get("tema")
-                if t not in ("classic", "journal"):
+                if t not in ("classic", "journal", "breath"):
                     raise ValueError("tema non valido")
                 CFG["tema"] = t
                 _write_json(CFG_FILE, _remap(CFG, KEYS_IT_EN))

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9
+- **New "Breath" theme**: a ring in the middle that breathes slowly when all is well, faster and amber/coral when something needs attention. Around it, chips with the key numbers (tap one to jump to its widget), then an app dock and glass widgets.
+- **Animations** (Breath theme): moving aurora background, intro where things rise one after another, widgets that appear as you scroll (modern browsers), a light that follows the pointer on widgets, Mac-style dock magnification. All off with the system's "reduce motion".
+- ◐ now cycles Classic → Journal → Breath; also in ⚙ Settings → Theme (`"theme": "breath"`).
+
 ## 0.8.1
 - **Theme button** (◐) at the top, next to ✎: switches between Classic and Journal right away, no restart and no trip to Settings.
 
