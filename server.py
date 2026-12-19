@@ -75,6 +75,8 @@ KEYS_IT_EN = {
     "fuso_orario": "timezone", "secondi_controllo": "check_seconds", "controlla_aggiornamenti": "check_updates",
     # 0.7: spegnimento via SSH / shutdown over SSH
     "ssh_utente": "ssh_user", "comando_spegni": "shutdown_command",
+    # 0.8: temi / themes
+    "tema": "theme",  # valori / values: "classic", "journal"
 }
 KEYS_EN_IT = {v: k for k, v in KEYS_IT_EN.items()}
 
@@ -161,7 +163,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
@@ -1586,6 +1588,7 @@ def build_payload():
         "attivi": active_widgets(),
         "primo_avvio": first_run(),
         "lingua": CFG.get("lingua"),  # None al primo avvio: la pagina usa la lingua del browser
+        "tema": CFG.get("tema") if CFG.get("tema") in ("classic", "journal") else "classic",
         "link_truenas": _link("truenas", "truenas"),
         "link_uptime": _link("uptime_kuma", "uptime"),
         "link_adguard": _link("adguard", "adguard"),

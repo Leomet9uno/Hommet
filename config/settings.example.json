@@ -1,5 +1,6 @@
 {
   "language": "en",
+  "theme": "classic",
   "timezone": "Europe/London",
   "check_seconds": 30,
   "name": "Smith Home",

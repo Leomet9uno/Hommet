@@ -119,9 +119,7 @@ function renderTop() {
     <div class="nasok">${right}</div><button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>`;
 }
 
-function renderHero() {
-  const now = new Date();
-  const who = D.persona || "";
+function heroParts() {
   const down = downList();
   const tn = src("truenas").data;
   const nAll = tn ? tn.allarmi.length : 0;
@@ -161,10 +159,52 @@ function renderHero() {
   } else if (gravi.length && D.link_truenas) {
     cta = `<div class="cta"><a class="btn ghost" href="${esc(D.link_truenas)}">${T("Apri TrueNAS", "Open TrueNAS")}</a></div>`;
   }
+  return { msg, cta, down, bakKo, gravi };
+}
+
+function renderHero() {
+  const now = new Date();
+  const who = D.persona || "";
+  const { msg, cta } = heroParts();
   return `<div class="hero"><div class="eyebrow mono" id="clock">${longDate(now)}</div>
     <h1>${who ? `${greeting(now.getHours())},<br><em>${esc(who)}.</em>` : `<em>${greeting(now.getHours())}.</em>`}</h1>
     <p class="lede">${msg}</p>${cta}</div>`;
 }
+// ------------------------------------------------------------ tema Giornale / Journal theme
+// la prima pagina di un quotidiano: un titolo che riassume la casa, poi le "colonne"
+// a newspaper front page: one headline that sums up the home, then the "columns"
+const THEMES = ["classic", "journal"];
+const theme = () => (D && THEMES.includes(D.tema) ? D.tema : "classic");
+function applyTheme(t) {
+  THEMES.forEach(x => document.documentElement.classList.toggle("t-" + x, x === t && x !== "classic"));
+  try { localStorage.setItem("hommet_tema", t); } catch (e) {}
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = t === "journal" ? "#F4EFE6" : "#11100E";
+}
+function journalHeadline(p) {
+  const h = new Date().getHours();
+  const i = x => `<i>${x}</i>`;
+  if (p.down.length === 1) return T(`${esc(p.down[0].nome)} ${i("non risponde.")}`, `${esc(p.down[0].nome)} ${i("is down.")}`);
+  if (p.down.length > 1) return T(`${p.down.length} servizi ${i("non rispondono.")}`, `${p.down.length} services ${i("are down.")}`);
+  if (p.bakKo.length) return T(`Un backup ${i("non è riuscito.")}`, `A backup ${i("failed.")}`);
+  if (p.gravi.length) return T(`TrueNAS ${i("chiede attenzione.")}`, `TrueNAS ${i("needs attention.")}`);
+  if (blockers().some(x => !x.ok)) return T(`Il blocco pubblicità ${i("zoppica.")}`, `Ad blocking ${i("is limping.")}`);
+  if (h >= 5 && h < 12) return T(`Una notte ${i("tranquilla.")}`, `A quiet ${i("night.")}`);
+  if (h >= 12 && h < 18) return T(`Una giornata ${i("tranquilla.")}`, `A quiet ${i("day.")}`);
+  return T(`Una serata ${i("tranquilla.")}`, `A quiet ${i("evening.")}`);
+}
+function renderJournalHead() {
+  const now = new Date(), p = heroParts(), who = D.persona || "";
+  const t = src("truenas"), nasState = isActive("nas") && t.data && !t.err ? `${esc(t.data.nome)} · ${T("acceso da", "up for")} ${since(Date.now() / 1000 - t.data.acceso_da)}`
+    : isActive("nas") && t.err ? `<span class="hk">${T("NAS non raggiungibile", "NAS unreachable")}</span>` : "";
+  return `<header class="jmast" id="top"><div class="jbar"><span class="jname">${esc(D.nome || "Hommet")}<i> · ${T("il giornale della casa", "the home gazette")}</i></span>
+      <span class="jdate" id="clock">${longDate(now)}</span>
+      <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
+      <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div></header>
+    <div class="jfront"><div class="jmain"><div class="jkick">${greeting(now.getHours())}${who ? `, ${esc(who)}` : ""}.${nasState ? ` <span>${nasState}</span>` : ""}</div>
+      <h1 class="jh">${journalHeadline(p)}</h1><p class="lede">${p.msg}</p>${p.cta}</div>${renderRings()}</div>`;
+}
+
 function findAppUrl(n) { const a = allApps().find(x => norm(x.nome).startsWith(norm(n))); return a && a.url; }
 
 function renderRings() {
@@ -719,8 +759,10 @@ function renderWhenIdle() {
 function render() {
   if (DRAG || window.SETUP_OPEN) return;
   const active = document.activeElement && document.activeElement.id === "q" ? document.getElementById("q").value : null;
-  const html = renderTop() +
-    `<div class="heroRow">${renderHero()}${renderRings()}</div>` +
+  const th = theme();
+  applyTheme(th);
+  const head = th === "journal" ? renderJournalHead() : renderTop() + `<div class="heroRow">${renderHero()}${renderRings()}</div>`;
+  const html = head +
     renderApps() +
     renderBento() + renderEditBar();
   // niente da cambiare: non ridisegniamo (evita il tremolio delle icone su iPhone)
@@ -790,6 +832,7 @@ function bind() {
 }
 
 function showLogin(err) {
+  applyTheme("classic");
   document.getElementById("tab").style.display = "none";
   document.getElementById("app").classList.add("plain");
   if (document.getElementById("login")) { if (err) document.getElementById("lerr").textContent = err; return; }
