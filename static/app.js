@@ -4,6 +4,7 @@ const ROUTER = '<svg viewBox="0 0 24 24" fill="none" stroke="#3a3833" stroke-wid
 const POWER = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>';
 const SEARCH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 const EDIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>';
+const THEME_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>';
 const GEAR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
 
 // ------------------------------------------------------------ lingua / language
@@ -116,7 +117,7 @@ function renderTop() {
   const brand = parts.length > 1 ? `${esc(parts[0])} <em>${esc(parts.slice(1).join(" "))}</em>` : esc(D.nome || "Hommet");
   return `<div class="top" id="top"><div class="brand">${brand}</div>
     <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
-    <div class="nasok">${right}</div><button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>`;
+    <div class="nasok">${right}</div><button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>`;
 }
 
 function heroParts() {
@@ -200,7 +201,7 @@ function renderJournalHead() {
   return `<header class="jmast" id="top"><div class="jbar"><span class="jname">${esc(D.nome || "Hommet")}<i> · ${T("il giornale della casa", "the home gazette")}</i></span>
       <span class="jdate" id="clock">${longDate(now)}</span>
       <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
-      <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div></header>
+      <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div></header>
     <div class="jfront"><div class="jmain"><div class="jkick">${greeting(now.getHours())}${who ? `, ${esc(who)}` : ""}.${nasState ? ` <span>${nasState}</span>` : ""}</div>
       <h1 class="jh">${journalHeadline(p)}</h1><p class="lede">${p.msg}</p>${p.cta}</div>${renderRings()}</div>`;
 }
@@ -657,6 +658,14 @@ async function saveLayout(l) {
 
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-settings]")) { e.preventDefault(); return window.openSetup && window.openSetup(false); }
+  if (e.target.closest("[data-theme-next]") && D) {
+    e.preventDefault();
+    const prev = theme(), next = THEMES[(THEMES.indexOf(prev) + 1) % THEMES.length];
+    D.tema = next; lastHtml = ""; render();
+    try { const r = await api("/api/tema", { tema: next }); if (!r.ok) throw new Error(); }
+    catch (err) { D.tema = prev; lastHtml = ""; render(); }
+    return;
+  }
   const lk = !EDIT && e.target.closest(".card.linked[data-href]");
   if (lk && !e.target.closest("a,button,[data-restart],[data-wake],[data-shutdown],input")) {
     if (window.getSelection && String(window.getSelection())) return;

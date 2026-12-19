@@ -610,3 +610,16 @@ html.free,html.free body{height:auto!important;overflow:auto!important}
 .sshk{margin-top:12px;display:flex;flex-direction:column;gap:6px}
 .sshv{font-size:11px;word-break:break-all;background:rgba(255,245,230,.05);border-radius:10px;padding:8px 10px;user-select:all}
 .sshk .mini{align-self:flex-start}
+/* 0.8.1: con il pulsante del tema lo stato del NAS va sotto la ricerca / with the theme button the NAS status moves below the search */
+@media (min-width:1280px) and (min-height:760px){
+  .top .nasok{order:4;flex:1 1 100%;margin-left:0}
+  .top .brand{margin-right:auto}
+  .top{column-gap:8px}
+}
+@media (max-width:899px){
+  .top{column-gap:8px;row-gap:12px}
+  .top .brand{flex:1 1 auto}
+  .top .edbtn{order:1}
+  .top .nasok{order:2;flex-basis:100%}
+  .top .search{order:3}
+}

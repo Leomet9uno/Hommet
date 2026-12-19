@@ -163,7 +163,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
@@ -2027,6 +2027,13 @@ class Handler(BaseHTTPRequestHandler):
                 with open(LAYOUT_FILE + ".tmp", "w", encoding="utf-8") as f:
                     json.dump(clean, f)
                 os.replace(LAYOUT_FILE + ".tmp", LAYOUT_FILE)
+                return self._send(200, b'{"ok":true}', "application/json")
+            if path == "/api/tema":  # cambio tema al volo, senza riavvio / switch theme live, no restart
+                t = body.get("tema")
+                if t not in ("classic", "journal"):
+                    raise ValueError("tema non valido")
+                CFG["tema"] = t
+                _write_json(CFG_FILE, _remap(CFG, KEYS_IT_EN))
                 return self._send(200, b'{"ok":true}', "application/json")
             if path == "/api/aggiorna":
                 for ev in _wake.values():
