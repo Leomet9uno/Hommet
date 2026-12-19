@@ -12,7 +12,8 @@
 <title>Hommet</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/giornale.css">
-<script>try{if(localStorage.getItem("hommet_tema")==="journal")document.documentElement.classList.add("t-journal")}catch(e){}</script>
+<link rel="stylesheet" href="/respiro.css">
+<script>try{var t=localStorage.getItem("hommet_tema");if(t==="journal"||t==="breath")document.documentElement.classList.add("t-"+t)}catch(e){}</script>
 </head>
 <body>
 <div class="bg"></div>
