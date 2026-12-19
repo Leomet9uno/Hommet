@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.1
+- **Theme button** (◐) at the top, next to ✎: switches between Classic and Journal right away, no restart and no trip to Settings.
+
 ## 0.8
 - **New "Journal" theme**: the home as a newspaper front page. Light paper, a serif headline that sums up the home ("A quiet night.", "Immich is down."), the widgets as columns separated by rules. Works on PC and phone; on a big screen the page scrolls like a newspaper instead of fitting one screen.
 - Pick it in ⚙ Settings → general → **Theme** (Classic / Journal). Classic stays the default, nothing changes until you choose. New `settings.json` key: `"theme": "classic"` or `"journal"`.
