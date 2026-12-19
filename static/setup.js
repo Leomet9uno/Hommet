@@ -120,6 +120,7 @@
         <div class="two">${secretField(Tx("Password della pagina", "Page password"), "password_pagina")}<label class="sf"><span>${Tx("Ripeti", "Repeat")}</span><input id="pw2" type="password" placeholder="${pwHas ? "••••••" : ""}" autocomplete="new-password"></label></div>
         <div class="hint">${pwHas ? Tx("Lascia vuoto per tenere quella di adesso.", "Leave empty to keep the current one.") : Tx("Consigliata: senza password chiunque in casa può riavviare le app o accendere il PC.", "Recommended: without a password anyone at home can restart apps or wake your PC.")}</div>
         <label class="sf"><span>${Tx("Lingua", "Language")}</span><div class="langs"><button data-lang="it" class="${LANG === "it" ? "sel" : ""}">Italiano</button><button data-lang="en" class="${LANG === "en" ? "sel" : ""}">English</button></div></label>
+        <label class="sf"><span>${Tx("Tema", "Theme")}</span><div class="langs">${[["classic", Tx("Classico", "Classic")], ["journal", Tx("Giornale", "Journal")]].map(([k, n]) => `<button data-theme="${k}" class="${(W.cfg.tema || "classic") === k ? "sel" : ""}">${n}</button>`).join("")}</div></label>
         <div class="two"><label class="sf"><span>${Tx("Fuso orario", "Time zone")}</span><input data-p="fuso_orario" list="tzlist" class="mono" value="${e(W.cfg.fuso_orario || "")}" placeholder="${e(browserTz())}" autocomplete="off" spellcheck="false"></label>
         ${field(Tx("Controlla i servizi ogni (secondi)", "Check services every (seconds)"), "secondi_controllo", W.cfg.secondi_controllo || 30, { ph: "30" })}</div>
         <datalist id="tzlist">${tzList().map(z => `<option value="${e(z)}">`).join("")}</datalist>
@@ -301,6 +302,7 @@
     const b = ev.target.closest("button");
     if (!b) return;
     if (b.dataset.lang) { setLang(b.dataset.lang); draw(); return; }
+    if (b.dataset.theme) { W.cfg.tema = b.dataset.theme; draw(); return; }
     if (b.hasAttribute("data-copykey")) {
       const el = document.getElementById("sshkey"), rg = document.createRange();
       rg.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg);
@@ -339,6 +341,7 @@
 
   window.openSetup = async function (first) {
     window.SETUP_OPEN = true;
+    if (typeof applyTheme === "function") applyTheme("classic"); // le impostazioni hanno sempre la grafica classica / settings always use the classic look
     try {
       const r = await fetch("/api/config", { cache: "no-store" });
       if (r.status === 401) { window.SETUP_OPEN = false; return showLogin(); }

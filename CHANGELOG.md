@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8
+- **New "Journal" theme**: the home as a newspaper front page. Light paper, a serif headline that sums up the home ("A quiet night.", "Immich is down."), the widgets as columns separated by rules. Works on PC and phone; on a big screen the page scrolls like a newspaper instead of fitting one screen.
+- Pick it in ⚙ Settings → general → **Theme** (Classic / Journal). Classic stays the default, nothing changes until you choose. New `settings.json` key: `"theme": "classic"` or `"journal"`.
+- Bundled font: Newsreader (SIL Open Font License).
+
 ## 0.7.1
 - **App restart is reliable**: Hommet waits for TrueNAS to finish and shows the real error if it fails; a stopped or crashed app is started instead of redeployed.
 - **Automatic restart retries**: up to 3 attempts per outage with growing waits (e.g. 5, then +10, then +20 minutes), so a NAS reboot no longer uses up the only attempt while apps are still starting. An app that is already starting is left alone.
