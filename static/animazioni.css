@@ -1,0 +1,75 @@
+/* ---------- Animazioni per i temi Classico e Giornale (0.9.1) ----------
+   Animations for the Classic and Journal themes. "intro" = solo all'apertura o al cambio tema / only on open or theme change.
+   Tutto si ferma con "riduci movimento". / Everything stops with "reduce motion". */
+@keyframes a-rise{from{opacity:0;transform:translateY(22px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@keyframes a-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes a-pulse{0%,100%{box-shadow:0 0 0 4px rgba(79,176,131,.18)}50%{box-shadow:0 0 0 8px rgba(79,176,131,0)}}
+@keyframes a-pulse-bad{0%,100%{box-shadow:0 0 0 4px rgba(240,122,98,.25)}50%{box-shadow:0 0 0 9px rgba(240,122,98,0)}}
+
+/* ======== Classico / Classic ======== */
+html:not(.t-journal):not(.t-breath) .top .dot{animation:a-pulse 2.8s ease-in-out infinite}
+html:not(.t-journal):not(.t-breath) .top .dot.bad{animation-name:a-pulse-bad;animation-duration:1.4s}
+/* ingresso a cascata / staggered intro */
+html.intro:not(.t-journal):not(.t-breath) :is(.top,.hero,.ringcard,.appbar,.bento>.card){animation:a-rise .7s cubic-bezier(.2,.8,.2,1) both}
+html.intro:not(.t-journal):not(.t-breath) .hero{animation-delay:.08s}
+html.intro:not(.t-journal):not(.t-breath) .ringcard{animation-delay:.16s}
+html.intro:not(.t-journal):not(.t-breath) .appbar{animation-delay:.24s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(1){animation-delay:.3s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(2){animation-delay:.38s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(3){animation-delay:.46s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(4){animation-delay:.54s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(5){animation-delay:.62s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(6){animation-delay:.7s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(7){animation-delay:.78s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(8){animation-delay:.86s}
+html.intro:not(.t-journal):not(.t-breath) .bento>.card:nth-child(n+9){animation-delay:.94s}
+/* le barre di AdGuard crescono dal basso / AdGuard bars grow from the bottom */
+html.intro:not(.t-breath) .bc i{transform-origin:bottom;animation:a-grow .8s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.45s + var(--k,0) * 25ms)}
+html.intro:not(.t-breath) .bc:nth-child(4n+1) i{--k:1}html.intro:not(.t-breath) .bc:nth-child(4n+2) i{--k:3}
+html.intro:not(.t-breath) .bc:nth-child(4n+3) i{--k:5}html.intro:not(.t-breath) .bc:nth-child(4n) i{--k:7}
+/* luce che segue il mouse / spotlight following the pointer */
+html:not(.t-journal):not(.t-breath) .bento>.card{position:relative;isolation:isolate}
+html:not(.t-journal):not(.t-breath) .bento>.card:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;opacity:0;transition:opacity .3s;background:radial-gradient(380px circle at var(--mx,50%) var(--my,50%),rgba(240,122,98,.09),transparent 60%)}
+html:not(.t-journal):not(.t-breath) .bento>.card:hover:before{opacity:1}
+html:not(.t-journal):not(.t-breath) .tile{transition:transform .25s cubic-bezier(.3,1.6,.5,1)}
+html:not(.t-journal):not(.t-breath) .app:hover .tile{transform:translateY(-4px) scale(1.08)}
+
+/* ======== Giornale / Journal ======== */
+/* filetti disegnati con lo sfondo, così si possono "tracciare" / rules drawn as backgrounds so they can be "inked" */
+.t-journal .jbar{border-bottom:0;background:linear-gradient(var(--rule),var(--rule)) left bottom/100% 1px no-repeat,linear-gradient(var(--rule),var(--rule)) left calc(100% - 4px)/100% 1px no-repeat;padding-bottom:14px}
+.t-journal .jfront{border-bottom:0;background:linear-gradient(var(--rule),var(--rule)) left bottom/100% 1px no-repeat}
+.t-journal .card{border-top:0;background:linear-gradient(var(--rule),var(--rule)) left top/100% 1px no-repeat}
+.t-journal .card.linked:hover{background:linear-gradient(var(--rule),var(--rule)) left top/100% 1px no-repeat,rgba(29,26,22,.03)}
+@keyframes a-rule{from{background-size:0% 1px,0% 1px}to{background-size:100% 1px,100% 1px}}
+@keyframes a-ink{from{clip-path:inset(0 100% 0 0);filter:blur(3px);opacity:.4}to{clip-path:inset(0 -5% 0 0);filter:none;opacity:1}}
+html.intro.t-journal .jbar{animation:a-rule 1.1s cubic-bezier(.6,0,.2,1) both}
+html.intro.t-journal .jfront{animation:a-rule 1.1s cubic-bezier(.6,0,.2,1) .5s both}
+html.intro.t-journal .jh{animation:a-ink 1.4s cubic-bezier(.5,0,.2,1) .25s both}
+html.intro.t-journal :is(.jkick,.jmain .lede,.jmain .cta,.jfront .ringcard,.jticker){animation:a-rise .8s cubic-bezier(.2,.8,.2,1) both}
+html.intro.t-journal .jkick{animation-delay:.1s}
+html.intro.t-journal .jmain .lede{animation-delay:.9s}
+html.intro.t-journal .jmain .cta{animation-delay:1s}
+html.intro.t-journal .jfront .ringcard{animation-delay:1.05s}
+html.intro.t-journal .jticker{animation-delay:.6s}
+/* le colonne compaiono mentre scorri, e il filetto si traccia / columns appear on scroll and their rule is inked */
+@supports (animation-timeline:view()){
+  .t-journal .bento>.card,.t-journal .appbar{animation:a-col linear both;animation-timeline:view();animation-range:entry 0% entry 70%}
+  @keyframes a-col{from{opacity:0;transform:translateY(26px);background-size:0% 1px}to{opacity:1;transform:none;background-size:100% 1px}}
+}
+
+/* striscia "Ultim'ora" / "Latest" ticker */
+.jticker{display:flex;align-items:center;gap:14px;padding:9px 0;font-size:13px;border-bottom:1px solid var(--line)}
+.jticker b{flex:none;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--paper);background:var(--coral);padding:3px 8px;border-radius:2px}
+.jwin{flex:1;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.jtrack{display:flex;width:max-content;animation:a-tick var(--dur,40s) linear infinite}
+.jticker:hover .jtrack{animation-play-state:paused}
+.ji{white-space:nowrap;padding-right:34px;color:var(--soft)}
+.ji:after{content:"◆";margin-left:34px;font-size:8px;vertical-align:2px;color:var(--muted)}
+.ji i{font-family:GM,monospace;font-style:normal;font-size:11px;color:var(--muted);margin-right:8px}
+.ji.ko{color:var(--coral-ink)}
+@keyframes a-tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (max-width:899px){.jticker{font-size:12px;gap:10px}}
+
+@media (prefers-reduced-motion:reduce){
+  html:not(.t-breath) *{animation:none!important;transition:none!important}
+}

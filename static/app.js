@@ -194,6 +194,14 @@ function journalHeadline(p) {
   if (h >= 12 && h < 18) return T(`Una giornata ${i("tranquilla.")}`, `A quiet ${i("day.")}`);
   return T(`Una serata ${i("tranquilla.")}`, `A quiet ${i("evening.")}`);
 }
+// striscia "Ultim'ora" con le ultime attività / "Latest" ticker with the latest activity
+function journalTicker() {
+  const ev = (D.eventi || []).slice(0, 8);
+  if (!ev.length) return "";
+  const items = ev.map(e => `<span class="ji ${e.tipo === "errore" ? "ko" : ""}"><i>${when(e.t)}</i>${esc(eventText(e))}</span>`).join("");
+  const len = ev.reduce((a, e) => a + eventText(e).length + 8, 0);
+  return `<div class="jticker"><b>${T("Ultim'ora", "Latest")}</b><div class="jwin"><div class="jtrack" style="--dur:${Math.max(20, Math.round(len / 6))}s">${items}${items.replace(/class="ji/g, 'aria-hidden="true" class="ji')}</div></div></div>`;
+}
 function renderJournalHead() {
   const now = new Date(), p = heroParts(), who = D.persona || "";
   const t = src("truenas"), nasState = isActive("nas") && t.data && !t.err ? `${esc(t.data.nome)} · ${T("acceso da", "up for")} ${since(Date.now() / 1000 - t.data.acceso_da)}`
@@ -202,6 +210,7 @@ function renderJournalHead() {
       <span class="jdate" id="clock">${longDate(now)}</span>
       <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
       <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div></header>
+    ${journalTicker()}
     <div class="jfront"><div class="jmain"><div class="jkick">${greeting(now.getHours())}${who ? `, ${esc(who)}` : ""}.${nasState ? ` <span>${nasState}</span>` : ""}</div>
       <h1 class="jh">${journalHeadline(p)}</h1><p class="lede">${p.msg}</p>${p.cta}</div>${renderRings()}</div>`;
 }
@@ -230,7 +239,7 @@ function breathChips() {
 // the page is rebuilt (e.g. every minute for the clock): the breathing resumes at the same point, no jump
 function syncPhase() {
   const now = performance.now();
-  document.querySelectorAll(".rr, .rchip").forEach(el => {
+  document.querySelectorAll(".rr, .rchip, .jtrack, .dot").forEach(el => {
     const cs = getComputedStyle(el), durs = cs.animationDuration.split(","), base = (el.dataset.d ??= cs.animationDelay);
     const bases = base.split(",");
     el.style.animationDelay = durs.map((d, i) => { const ms = parseFloat(d) * 1000, b = parseFloat(bases[i] || bases[0]) * 1000; return ms ? `${-((now - b) % ms)}ms` : bases[i] || "0s"; }).join(",");
@@ -783,9 +792,9 @@ document.addEventListener("click", async e => {
   render();
 });
 
-// luce che segue il puntatore sui riquadri (tema Respiro) / spotlight following the pointer on cards (Breath theme)
+// luce che segue il puntatore sui riquadri (Respiro e Classico) / spotlight following the pointer on cards (Breath and Classic)
 document.addEventListener("pointermove", e => {
-  if (!document.documentElement.classList.contains("t-breath")) return;
+  if (document.documentElement.classList.contains("t-journal")) return; // Respiro e Classico / Breath and Classic
   const c = e.target.closest && e.target.closest(".card");
   if (!c) return;
   const r = c.getBoundingClientRect();
@@ -855,7 +864,7 @@ function render() {
   if (active !== null) { const q = document.getElementById("q"); q.value = active; q.focus(); }
   bind();
   fitLists();
-  if (th === "breath" && th === lastTheme) syncPhase(); // non durante l'ingresso / not during the intro
+  if (th === lastTheme) syncPhase(); // non durante l'ingresso / not during the intro
   if (th !== lastTheme) { // animazione d'ingresso solo all'apertura o al cambio tema / intro only on open or theme change
     lastTheme = th;
     document.documentElement.classList.add("intro");
