@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+- **Animations for Classic**: widgets enter one after another on open, AdGuard bars grow from the bottom, the NAS dot pulses gently (faster and coral when unreachable), a soft light follows the pointer on widgets, app icons lift on hover.
+- **Animations for Journal**: the headline appears like spreading ink, the rules are drawn left to right, columns appear as you scroll.
+- **"Latest" ticker** in Journal: a strip under the masthead scrolls the latest activity (backups, services down or back); pauses on hover.
+- All off with the system's "reduce motion".
+
 ## 0.9
 - **New "Breath" theme**: a ring in the middle that breathes slowly when all is well, faster and amber/coral when something needs attention. Around it, chips with the key numbers (tap one to jump to its widget), then an app dock and glass widgets.
 - **Animations** (Breath theme): moving aurora background, intro where things rise one after another, widgets that appear as you scroll (modern browsers), a light that follows the pointer on widgets, Mac-style dock magnification. All off with the system's "reduce motion".
