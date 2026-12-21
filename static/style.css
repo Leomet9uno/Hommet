@@ -58,16 +58,9 @@ h1 em{color:var(--coral)}
 .btn.ghost{border:1px solid rgba(255,245,230,.18)}
 
 .ringcard{display:flex;align-items:center;gap:28px}
-.rw{position:relative;flex:none}
-.rc{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
 .big{font-size:44px;line-height:1}
 .big span{color:#5E584F}
 .big small{font-family:G;font-size:15px;color:var(--muted)}
-.rc .big{font-size:40px}.rc .t2{font-size:11px;margin-top:2px}
-.lg{display:flex;flex-direction:column;gap:14px;flex:1}
-.lg div{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft)}
-.lg i{width:10px;height:10px;border-radius:50%}
-.lg b{margin-left:auto;font-family:GM;font-weight:500;color:var(--ink)}
 
 /* app */
 .appbar{display:flex;padding:20px 8px;flex-wrap:wrap;row-gap:18px}
@@ -211,8 +204,6 @@ h1 em{color:var(--coral)}
   .hero{margin-bottom:24px}
   .card{border-radius:26px;padding:20px;margin-bottom:14px}
   .ringcard{gap:18px}
-  .rc .big{font-size:30px}.rc .t2{font-size:9px}
-  .lg{gap:10px}.lg div{font-size:13px}
   .appbar{display:block;padding:18px 14px 6px}
   .grp{border:0;padding:0;margin-bottom:16px}
   .gi{display:grid;grid-template-columns:repeat(4,1fr)}
@@ -257,9 +248,6 @@ h1 em{color:var(--coral)}
   .lede{font-size:15px;margin-top:12px;max-width:none}
   .cta{margin-top:14px}.cta .btn{padding:10px 16px;font-size:13px}
   .ringcard{grid-column:1;grid-row:3;padding:16px 20px;gap:20px;border-radius:22px}
-  .rw svg{width:120px;height:120px}
-  .rc .big{font-size:26px}.rc .t2{font-size:8.5px}
-  .lg{gap:8px}.lg div{font-size:13px}
   .appbar{grid-column:1;grid-row:4;display:block;padding:16px 14px;overflow:auto;margin:0;border-radius:22px}
   .grp{border:0;padding:0;margin-bottom:14px}.grp:last-child{margin-bottom:0}
   .grp .eyebrow{margin-bottom:10px}
@@ -303,7 +291,6 @@ h1 em{color:var(--coral)}
   .app span.al{font-size:11px}
   .gi{row-gap:8px}.grp{margin-bottom:10px}.grp .eyebrow{margin-bottom:8px}
   .appbar{padding:12px 12px}
-  .rw svg{width:100px;height:100px}.rc .big{font-size:22px}.rc .t2{display:none}
   .ringcard{padding:12px 18px}
   .lede{font-size:14px}
 }
@@ -411,7 +398,7 @@ button.badge.ask{background:#E7B65A;color:#11100E}
 /* ---------- Montserrat: titoli in grassetto, più piccoli perché è un carattere largo */
 .serif,h1,.big{font-weight:700!important;letter-spacing:-.03em}
 em{font-style:normal;font-weight:700}
-.brand,.logo{letter-spacing:-.02em}
+.brand{letter-spacing:-.02em}
 h1{line-height:1.02!important;font-size:44px}
 @media (min-width:900px){h1{font-size:76px}}
 @media (min-width:1900px){h1{font-size:92px}}

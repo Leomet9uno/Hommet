@@ -73,19 +73,25 @@ function longDate(n) {
 function monitors() { return (src("kuma").data || {}).monitor || []; }
 const norm = x => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const cleanMon = n => String(n || "").replace(/^(HTTPS?|DNS|Ping|TCP|Keyword)\s+/i, "");
+const isMonitor = (m, n) => norm(m.nome) === n || norm(cleanMon(m.nome)) === n;
 function findMonitor(name) {
-  if (!name) return null;
   const n = norm(name);
-  return monitors().find(m => norm(m.nome).includes(n)) || null;
+  if (!n) return null;
+  // prima il nome uguale, poi quello che lo contiene (come find_monitor in server.py) / exact name first, then one that contains it
+  return monitors().find(m => isMonitor(m, n)) || monitors().find(m => norm(m.nome).includes(n)) || null;
 }
 function blockers() { return [...((src("adguard").data || {}).istanze || []), ...((src("pihole").data || {}).istanze || [])]; }
 function allApps() { return (D.app || []).flatMap(g => g.app); }
 function downList() {
   return monitors().filter(m => m.stato === 0).map(m => {
-    const app = allApps().find(a => a.monitor && norm(m.nome).includes(norm(a.monitor)));
+    const named = allApps().filter(a => norm(a.monitor));
+    const app = named.find(a => isMonitor(m, norm(a.monitor))) || named.find(a => norm(m.nome).includes(norm(a.monitor)));
     return { nome: app ? app.nome : cleanMon(m.nome), url: app && app.url, giu_da: m.giu_da, truenas: app && app.truenas };
   });
 }
+// Uptime Kuma non risponde da più di 5 minuti: non possiamo dire che va tutto bene
+// Uptime Kuma has been unreachable for over 5 minutes: we can't say all is well
+function kumaBlind() { const s = src("kuma"); return isActive("svc") && !!s.err && (!s.data || Date.now() / 1000 - s.at > 300); }
 const and = arr => (arr.length < 2 ? arr.join("") : arr.slice(0, -1).join(", ") + T(" e ", " and ") + arr.at(-1));
 
 // ------------------------------------------------------------ pezzi di pagina / page parts
@@ -123,13 +129,14 @@ function renderTop() {
 function heroParts() {
   const down = downList();
   const tn = src("truenas").data;
-  const nAll = tn ? tn.allarmi.length : 0;
   const bak = ((src("backup").data || {}).attivita || []).filter(a => a.attiva);
   const bakKo = bak.filter(a => a.stato === "FAILED" || a.stato === "ABORTED");
   const adg = blockers().filter(i => !i.ok);
   let msg, cta = "";
   const b = x => `<b>${esc(x)}</b>`;
-  if (down.length === 1) {
+  if (kumaBlind()) {
+    msg = T("Uptime Kuma non risponde: non so come stanno i servizi.", "Uptime Kuma is not responding: I can't tell how the services are.");
+  } else if (down.length === 1) {
     const d0 = down[0], rv = D.riavvio || {}, last = (D.riavvii || {})[d0.truenas] || 0;
     msg = T(`La casa sta bene. Solo ${b(d0.nome)} non risponde${d0.giu_da ? ` da ${since(d0.giu_da)}` : ""}.`,
       `All good at home. Only ${b(d0.nome)} is not responding${d0.giu_da ? ` for ${since(d0.giu_da)}` : ""}.`);
@@ -138,7 +145,7 @@ function heroParts() {
   } else if (down.length > 1) {
     msg = T(`${and(down.map(d => b(d.nome)))} non rispondono.`, `${and(down.map(d => b(d.nome)))} are not responding.`);
   } else {
-    msg = isActive("svc") ? T("La casa sta bene: tutti i servizi rispondono.", "All good at home: every service is responding.") : T("Benvenuto nella tua casa.", "Welcome home.");
+    msg = isActive("svc") && !src("kuma").data ? T("In attesa dei dati dei servizi…", "Waiting for service data…") : isActive("svc") ? T("La casa sta bene: tutti i servizi rispondono.", "All good at home: every service is responding.") : T("Benvenuto nella tua casa.", "Welcome home.");
   }
   const extra = [];
   const bn = i => /adguard|pi-?hole/i.test(i.nome) ? i.nome : `${i.tipo || "AdGuard"} ${i.nome}`;
@@ -187,6 +194,7 @@ function journalHeadline(p) {
   const i = x => `<i>${x}</i>`;
   if (p.down.length === 1) return T(`${esc(p.down[0].nome)} ${i("non risponde.")}`, `${esc(p.down[0].nome)} ${i("is down.")}`);
   if (p.down.length > 1) return T(`${p.down.length} servizi ${i("non rispondono.")}`, `${p.down.length} services ${i("are down.")}`);
+  if (kumaBlind()) return T(`Uptime Kuma ${i("non risponde.")}`, `Uptime Kuma ${i("is down.")}`);
   if (p.bakKo.length) return T(`Un backup ${i("non è riuscito.")}`, `A backup ${i("failed.")}`);
   if (p.gravi.length) return T(`TrueNAS ${i("chiede attenzione.")}`, `TrueNAS ${i("needs attention.")}`);
   if (blockers().some(x => !x.ok)) return T(`Il blocco pubblicità ${i("zoppica.")}`, `Ad blocking ${i("is limping.")}`);
@@ -248,11 +256,11 @@ function syncPhase() {
 function renderBreathHead() {
   const now = new Date(), p = heroParts(), who = D.persona || "";
   const mons = monitors(), on = mons.filter(m => m.stato === 1 || m.stato === 3).length;
-  const state = p.down.length || p.bakKo.length ? "ko" : p.gravi.length || blockers().some(x => !x.ok) ? "warn" : "ok";
+  const state = p.down.length || p.bakKo.length ? "ko" : p.gravi.length || kumaBlind() || blockers().some(x => !x.ok) ? "warn" : "ok";
   const word = state === "ok" ? T("La casa<br>respira.", "Home is<br>breathing.")
     : p.down.length === 1 ? T(`${esc(p.down[0].nome)}<br>non risponde.`, `${esc(p.down[0].nome)}<br>is down.`)
     : state === "ko" ? T("Qualcosa<br>non va.", "Something's<br>wrong.") : T("Quasi tutto<br>bene.", "Almost<br>all good.");
-  const sub = [mons.length ? T(`${on} servizi su ${mons.length}`, `${on} of ${mons.length} services`) : "", p.bakKo.length ? T("backup non riuscito", "backup failed") : ""].filter(Boolean).join(" · ");
+  const sub = [mons.length && !kumaBlind() ? T(`${on} servizi su ${mons.length}`, `${on} of ${mons.length} services`) : "", p.bakKo.length ? T("backup non riuscito", "backup failed") : ""].filter(Boolean).join(" · ");
   return `<div class="rtop" id="top"><span class="rbrand">${esc(D.nome || "Hommet")}</span><span class="rclock mono" id="clock">${longDate(now)}</span>
       <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
       <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>
@@ -261,8 +269,6 @@ function renderBreathHead() {
       ${state === "ok" ? "" : `<p class="lede">${p.msg}</p>${p.cta}`}
       <div class="rchips">${breathChips()}</div><div class="rhint">${T("tocca un bollino per i dettagli", "tap a chip for details")}</div></section>`;
 }
-
-function findAppUrl(n) { const a = allApps().find(x => norm(x.nome).startsWith(norm(n))); return a && a.url; }
 
 function renderRings() {
   // riepilogo in parole / plain-words summary
@@ -274,7 +280,8 @@ function renderRings() {
   const rows = [], NA = T("dati non disponibili", "no data yet");
   const S = T("Servizi", "Services"), B = "Backup", A = T("Blocco pubblicità", "Ad blocking");
   if (isActive("svc")) {
-    if (!mons.length) rows.push(["?", S, NA, ""]);
+    if (kumaBlind()) rows.push(["warn", S, T("Uptime Kuma non risponde", "Uptime Kuma is not responding"), ""]);
+    else if (!mons.length) rows.push(["?", S, NA, ""]);
     else if (!down.length) rows.push(["ok", S, T(`${on} su ${mons.length} rispondono`, `${on} of ${mons.length} responding`), ""]);
     else if (down.length === 1) rows.push(["ko", S, T(`${esc(down[0].nome)} non risponde${down[0].giu_da ? " da " + since(down[0].giu_da) : ""}`, `${esc(down[0].nome)} down${down[0].giu_da ? " for " + since(down[0].giu_da) : ""}`), ""]);
     else rows.push(["ko", S, T(`${and(down.slice(0, 2).map(d => esc(d.nome)))}${down.length > 2 ? ` e altri ${down.length - 2}` : ""} non rispondono`, `${and(down.slice(0, 2).map(d => esc(d.nome)))}${down.length > 2 ? ` and ${down.length - 2} more` : ""} down`), ""]);
@@ -307,6 +314,8 @@ function renderRings() {
     `<div class="sv-r ${k}"><span class="sv-i">${ic[k]}</span><span class="sv-t"><span class="sv-n">${n}</span><span class="sv-d">${d}</span></span>${t ? `<span class="sv-o">${t}</span>` : ""}</div>`).join("") + `</section>`;
 }
 
+// icona non trovata: le prime due lettere del nome / icon not found: the first two letters of the name
+function iconFallback(img) { const s = document.createElement("span"); s.className = "ini"; s.textContent = img.dataset.ini; img.replaceWith(s); }
 function renderApps() {
   if (!(D.app || []).length) return `<section class="card appbar" id="appbar"><div class="grp"><div class="eyebrow">App</div><button class="btn ghost" data-settings>${T("+ Aggiungi le tue app", "+ Add your apps")}</button></div></section>`;
   return `<section class="card appbar" id="appbar">` + (D.app || []).map(g =>
@@ -316,7 +325,7 @@ function renderApps() {
       const st = a.truenas && ((src("truenas").data || {}).app || {})[a.truenas];
       const down = (m && m.stato === 0) || st === "CRASHED";
       const ic = a.icona === "router" ? ROUTER
-        : a.icona ? `<img src="${a.icona.startsWith("http") ? esc(a.icona) : ICON_CDN + esc(a.icona) + ".png"}" alt="" decoding="async" onerror="this.outerHTML='<span class=ini>${esc(a.nome.slice(0, 2))}</span>'">`
+        : a.icona ? `<img src="${a.icona.startsWith("http") ? esc(a.icona) : ICON_CDN + esc(a.icona) + ".png"}" alt="" decoding="async" data-ini="${esc(a.nome.slice(0, 2))}" onerror="iconFallback(this)">`
           : `<span class="ini">${esc(a.nome.slice(0, 2))}</span>`;
       return `<a class="app${down ? " down" : ""}" href="${esc(a.url)}" title="${esc(a.nome)}${down ? " · " + T("non risponde", "not responding") : ""}"><span class="tile">${ic}${down ? (a.truenas ? `<button class="badge" data-restart="${esc(a.truenas)}" title="${T("Riavvia", "Restart")} ${esc(a.nome)}">↻</button>` : '<b class="badge">!</b>') : ""}</span><span class="al">${esc(a.nome)}</span></a>`;
     }).join("") + `</div></div>`).join("") + `</section>`;
@@ -362,7 +371,7 @@ function renderServices() {
   if (!mons.length) return card("w-svc", title, "", errBox(s, "Uptime Kuma"), "svc");
   const small = matchMedia("(max-width:899px)").matches;
   const nDown = mons.filter(m => m.stato === 0).length;
-  const right = nDown ? `<span class="chip coral">${plural(nDown, T("1 non risponde", "1 down"), T("# non rispondono", "# down"))}</span>` : `<span class="chip sage">${T("tutti online", "all online")}</span>`;
+  const right = kumaBlind() ? `<span class="chip amber">${T("dati vecchi", "old data")}</span>` : nDown ? `<span class="chip coral">${plural(nDown, T("1 non risponde", "1 down"), T("# non rispondono", "# down"))}</span>` : `<span class="chip sage">${T("tutti online", "all online")}</span>`;
   const rows = mons.map(m => {
     let h = m.storia || [];
     if (small) h = h.slice(-16);
@@ -440,13 +449,14 @@ function renderBackup() {
   const s = src("backup"), d = s.data;
   if (!d) return card("w-bak", "Backup", "", errBox(s, "Backup"), "bak");
   const list = d.attivita.filter(a => a.attiva);
+  if (!list.length) return card("w-bak", "Backup", "", `<div class="empty">${T("Nessuna attività di backup in cloud.", "No cloud backup tasks.")}</div>${errBox(s, "Backup")}`, "bak");
   const ko = list.filter(a => a.stato === "FAILED" || a.stato === "ABORTED");
   const run = list.filter(a => a.stato === "RUNNING");
   const recent = list.every(a => a.fine && Date.now() / 1000 - a.fine < 36 * 3600);
   let head, chip;
   if (ko.length) { head = `<div class="serif mid bad">${T("Un backup<br><em>non è riuscito.</em>", "A backup<br><em>failed.</em>")}</div>`; chip = `<span class="chip coral">${T("errore", "error")}</span>`; }
   else if (run.length) { head = `<div class="serif mid">${T("Backup<br><em>in corso…</em>", "Backup<br><em>running…</em>")}</div>`; chip = `<span class="chip amber">${T("in corso", "running")}</span>`; }
-  else if (recent && list.length) { head = `<div class="serif mid">${T("Stanotte è stato<br><em>salvato tutto.</em>", "Everything was<br><em>saved last night.</em>")}</div>`; chip = '<span class="chip sage">✓ ok</span>'; }
+  else if (recent) { head = `<div class="serif mid">${T("Stanotte è stato<br><em>salvato tutto.</em>", "Everything was<br><em>saved last night.</em>")}</div>`; chip = '<span class="chip sage">✓ ok</span>'; }
   else { head = `<div class="serif mid bad">${T("Backup<br><em>non recente.</em>", "Backup<br><em>not recent.</em>")}</div>`; chip = `<span class="chip amber">${T("controlla", "check")}</span>`; }
   const rows = list.map(a => {
     const t = a.inizio ? hhmm(new Date(a.inizio * 1000)) : a.fine ? hhmm(new Date(a.fine * 1000)) : "–";
@@ -488,8 +498,8 @@ function renderActivity() {
 
 function renderCalendar() {
   const s = src("calendario"), d = s.data, title = T("Prossimi appuntamenti", "Upcoming");
-  const right = ""; // il riquadro intero apre il calendario / the whole card opens the calendar
-  if (!d) return card("w-cal", title, right, errBox(s, T("Calendario", "Calendar")), "cal");
+  // il riquadro intero apre il calendario / the whole card opens the calendar
+  if (!d) return card("w-cal", title, "", errBox(s, T("Calendario", "Calendar")), "cal");
   const small = matchMedia("(max-width:899px)").matches;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const big = matchMedia("(min-width:1280px) and (min-height:760px)").matches;
@@ -510,14 +520,13 @@ function renderCalendar() {
     empty = `<div class="empty">${T(`Niente nei prossimi ${days} giorni. Il prossimo è tra ${diff} giorni:`, `Nothing in the next ${days} days. The next one is in ${diff} days:`)}</div>
       <div class="evs"><div class="evc"><div class="evbar" style="background:${esc(p.colore)}"></div><div class="evd">${MONTHS()[dt.getMonth()].toUpperCase()}<b>${dt.getDate()}</b></div><div><div class="evt">${esc(p.titolo)}</div><div class="evh">${DAYS()[dt.getDay()]} · ${p.tutto_il_giorno ? allDay : hhmm(dt)}</div></div></div></div>`;
   }
-  return card("w-cal", title, right, evs ? `<div class="evs fit">${evs}</div>` : empty, "cal");
+  return card("w-cal", title, "", evs ? `<div class="evs fit">${evs}</div>` : empty, "cal");
 }
 
 function renderDocs() {
   const s = src("paperless"), d = s.data, title = T("Ultimi documenti", "Latest documents");
-  const pl = D.link_paperless;
-  const right = ""; // il riquadro intero apre Paperless / the whole card opens Paperless
-  if (!d) return card("w-doc", title, right, errBox(s, "Paperless"), "docs");
+  // il riquadro intero apre Paperless / the whole card opens Paperless
+  if (!d) return card("w-doc", title, "", errBox(s, "Paperless"), "docs");
   const small = matchMedia("(max-width:899px)").matches;
   const icon = ICON_CDN + "paperless-ngx.png";
   const big = matchMedia("(min-width:1280px) and (min-height:760px)").matches;
@@ -526,7 +535,7 @@ function renderDocs() {
     const tag = x.tag ? `<span class="tag" style="--c:${esc(x.tag.colore)}">${esc(x.tag.nome)}</span>` : "";
     return `<a class="dr" href="${esc(x.link)}"><span class="dic"><img src="${icon}" alt=""></span><span class="dt"><span class="t1" style="display:block">${esc(x.titolo)}</span><span class="t2">${ts ? ago(ts) : ""}</span></span>${tag}</a>`;
   }).join("");
-  return card("w-doc", title, right, rows ? `<div class="fit">${rows}</div>` : `<div class="empty">${T("Nessun documento.", "No documents.")}</div>`, "docs");
+  return card("w-doc", title, "", rows ? `<div class="fit">${rows}</div>` : `<div class="empty">${T("Nessun documento.", "No documents.")}</div>`, "docs");
 }
 
 function renderRss() {
@@ -828,7 +837,7 @@ let lastTheme = null, introT = null;
 let lastHtml = "", lastNode = null, lastScroll = 0, touching = false, pendingRender = null;
 addEventListener("scroll", () => { lastScroll = Date.now(); }, { passive: true });
 addEventListener("touchstart", () => { touching = true; }, { passive: true });
-addEventListener("touchend", () => { touching = false; lastScroll = Date.now(); }, { passive: true });
+["touchend", "touchcancel"].forEach(t => addEventListener(t, () => { touching = false; lastScroll = Date.now(); }, { passive: true }));
 // aggiornamento automatico: aspetta che il dito e lo scorrimento si fermino
 // automatic refresh: wait until the finger and the scrolling have stopped
 function renderWhenIdle() {
@@ -966,8 +975,6 @@ document.querySelectorAll("#tab a").forEach(a => {
     else if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 20, behavior: "smooth" });
   };
 });
-let lastWidth = innerWidth;
-addEventListener("resize", () => { if ((innerWidth < 900) !== (lastWidth < 900) && D) { lastHtml = ""; render(); } lastWidth = innerWidth; });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 
 setLang(LANG);

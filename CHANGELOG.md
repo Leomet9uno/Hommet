@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.2
+Check-up of the whole code: fixes and cleanup, no change to how the themes look.
+- **No more false "all good"**: when every AdGuard/Pi-hole is down the page now says so (it kept showing them as active); when Uptime Kuma itself stops answering, the greeting says it can't tell how the services are.
+- **"Data from … ago" is right**: it always said "less than a minute"; the Backup widget now also says when its data is old.
+- **App restart**: an app named "Immich" no longer matches the monitor "Immich ML" when an exact match exists.
+- **Settings**: an app or device without a name, or an empty "days"/"minutes" field, no longer breaks the page or a widget. Adding a server after removing one no longer overwrites another server's password; keys of removed servers and widgets are deleted.
+- **Calendar**: `webcal://` links (Apple, Outlook) work; appointments moved into the shown days appear; long-running weekly events no longer vanish. Certificates are verified for Google, Apple and Outlook.
+- **Login** is no longer confused by cookies of other services on the same address. News links can only be web addresses.
+- **Phone**: automatic refresh no longer stops after an interrupted touch. Abandoned connections are closed.
+- Logs: one line per outage instead of one a minute. Removed unused code and styles.
+
 ## 0.9.1
 - **Animations for Classic**: widgets enter one after another on open, AdGuard bars grow from the bottom, the NAS dot pulses gently (faster and coral when unreachable), a soft light follows the pointer on widgets, app icons lift on hover.
 - **Animations for Journal**: the headline appears like spreading ink, the rules are drawn left to right, columns appear as you scroll.

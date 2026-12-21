@@ -11,11 +11,16 @@ Note for contributors: internal names and comments are partly in Italian
 UI are fully English/Italian; see KEYS_IT_EN for the key mapping.
 """
 import base64
+import calendar
 import email.utils
+import hashlib
+import hmac
 import html
+import ipaddress
 import json
 import os
 import re
+import signal
 import socket
 import ssl
 import subprocess
@@ -23,6 +28,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -38,6 +44,7 @@ PORT = int(os.environ.get("PORT", "8080"))
 STATE_FILE = os.path.join(DATA_DIR, "stato.json")
 LAYOUT_FILE = os.path.join(DATA_DIR, "disposizione.json")
 WIDGET_IDS = {"adg", "svc", "nas", "dev", "bak", "act", "cal", "doc", "rss", "pve", "ha"}
+THEMES = ("classic", "journal", "breath")
 CUSTOM_ID = re.compile(r"c\d{1,3}")  # widget fai da te / custom widgets: c1, c2, ...
 
 
@@ -96,7 +103,22 @@ def _load_config(new_name, old_name):
     return load_json(old_path, {})  # Italian file from Hommet 0.1/0.2: already internal
 
 
-CFG = _load_config("settings.json", "impostazioni.json")
+def _tidy_config(cfg):
+    """Campi lasciati vuoti nelle impostazioni: un nome c'è sempre, così pagina e raccolta dati non si fermano.
+    Fields left empty in the settings: there is always a name, so the page and the collectors never stop."""
+    host = lambda u: urllib.parse.urlparse(str(u or "")).hostname or "?"
+    for g in cfg.get("app") or []:
+        g["app"] = g.get("app") or []
+        for a in g["app"]:
+            a["nome"] = a.get("nome") or host(a.get("url"))
+    for d in cfg.get("dispositivi") or []:
+        d["nome"] = d.get("nome") or d.get("ip") or "?"
+    for f in cfg.get("rss") or []:
+        f["nome"] = f.get("nome") or host(f.get("url"))
+    return cfg
+
+
+CFG = _tidy_config(_load_config("settings.json", "impostazioni.json"))
 SEC = _load_config("secrets.json", "segreti.json")
 
 
@@ -109,6 +131,14 @@ _TL = threading.local()  # lingua della singola richiesta (es. pulsante "Prova" 
 def L(it, en):
     """Testo nella lingua scelta / text in the chosen language."""
     return en if getattr(_TL, "lang", LANG) == "en" else it
+
+
+def cfg_int(section, key, default):
+    """Numero dalle impostazioni; vuoto o sbagliato = valore normale / empty or wrong = default."""
+    try:
+        return int(CFG.get(section, {}).get(key) or default)
+    except (TypeError, ValueError):
+        return default
 
 
 def secret(key):
@@ -163,7 +193,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
@@ -214,14 +244,18 @@ _dirty = False
 
 
 def set_source(name, data=None, err=None):
+    """"at" è l'ora degli ultimi dati buoni / "at" is the time of the last good data."""
     with LOCK:
         prev = SOURCES.get(name, {})
         if err is None:
             SOURCES[name] = {"ok": True, "data": data, "err": None, "at": time.time()}
         else:
-            # teniamo gli ultimi dati buoni, segnando l'errore
-            SOURCES[name] = {"ok": False, "data": prev.get("data"), "err": err, "at": time.time()}
-            log(f"[{name}] {err}")
+            # senza dati nuovi teniamo gli ultimi buoni, segnando l'errore
+            keep = data is None and prev.get("data") is not None
+            SOURCES[name] = {"ok": False, "data": prev["data"] if keep else data, "err": err,
+                             "at": prev["at"] if keep else time.time()}
+            if err != prev.get("err"):  # una riga per guasto, non una al minuto / one line per outage, not one a minute
+                log(f"[{name}] {err}")
 
 
 def _dedupe_events():
@@ -275,7 +309,7 @@ def _bucket_key(rome_dt):
 def collect_kuma():
     global _dirty
     c = CFG.get("uptime_kuma", {})
-    url, slug = c.get("url", "").rstrip("/"), c.get("pagina", "home")
+    url, slug = c.get("url", "").rstrip("/"), c.get("pagina") or "home"
     page = http_get(f"{url}/api/status-page/{slug}")
     hb = http_get(f"{url}/api/status-page/heartbeat/{slug}")
     beats_all = hb.get("heartbeatList", {})
@@ -315,7 +349,7 @@ def collect_kuma():
                         since = t.replace(tzinfo=timezone.utc).timestamp()
                 P["giu_da"][name] = since
                 P["eventi"].insert(0, {"t": since, "k": "down", "n": name, "tipo": "errore"})
-            elif status == 1 and prev == 0:
+            elif status == 1 and name in P["giu_da"]:  # anche dopo "in attesa" o manutenzione / also after pending or maintenance
                 P["giu_da"].pop(name, None)
                 P["eventi"].insert(0, {"t": now, "k": "up", "n": name, "tipo": "ok"})
             if status is not None:
@@ -394,6 +428,14 @@ class TrueNASWS:
         self.key, self.timeout, self.n, self.sock = key, timeout, 0, None
 
     def __enter__(self):
+        try:
+            return self._open()
+        except BaseException:
+            if self.sock:
+                self.sock.close()
+            raise
+
+    def _open(self):
         raw = socket.create_connection((self.host, self.port), timeout=self.timeout)
         self.sock = _CTX.wrap_socket(raw, server_hostname=self.host) if self.tls else raw
         k = base64.b64encode(os.urandom(16)).decode()
@@ -491,7 +533,7 @@ _ALERTS = [  # (classe TrueNAS o testo inglese, italiano, english short), "updat
     (r"CloudSyncTaskFailed|Cloud Sync task .* failed", "Un backup in cloud non è riuscito", "A cloud backup failed", False),
     (r"VolumeStatus|is DEGRADED|pool .* state is", "Il pool ha un problema", "Pool has a problem", False),
     (r"SMART|smartd", "Un disco segnala un problema (SMART)", "A disk reports a problem (SMART)", False),
-    (r"NTPHealthCheck|NTP", "Orologio del NAS non sincronizzato", "NAS clock not in sync", False),
+    (r"\bNTP", "Orologio del NAS non sincronizzato", "NAS clock not in sync", False),
     (r"SSL|certificate", "Certificato in scadenza", "Certificate expiring", False),
     (r"deprecated REST API|RESTAPIUsage|ApiDeprecat", "Qualcosa usa ancora la vecchia API REST di TrueNAS",
      "Something still uses the old TrueNAS REST API", True),
@@ -512,6 +554,14 @@ def tn_alert(a):
 
 
 def collect_truenas():
+    try:
+        _collect_truenas()
+    except Exception as e:  # i backup arrivano da qui: anche il loro riquadro deve dirlo / backups come from here too
+        set_source("backup", err=short_err(e))
+        raise
+
+
+def _collect_truenas():
     global _dirty
     c = CFG.get("truenas", {})
     url = c.get("url", "").rstrip("/")
@@ -648,7 +698,7 @@ def collect_paperless():
                         for t in tags.get("results", [])}
         _TAGS["at"] = time.time()
     docs = http_get(f"{url}/api/documents/?ordering=-added&page_size=10", headers=h)
-    pub = c.get("url_pubblico", url).rstrip("/")
+    pub = (c.get("url_pubblico") or url).rstrip("/")
     out = []
     for d in docs.get("results", []):
         tag = next((_TAGS["map"][t] for t in d.get("tags", []) if t in _TAGS["map"]
@@ -696,13 +746,11 @@ _WD = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
 def _add_months(d, n):
     m = d.month - 1 + n
     y, m = d.year + m // 12, m % 12 + 1
-    import calendar
     last = calendar.monthrange(y, m)[1]
     return d.replace(year=y, month=m, day=min(d.day, last)), d.day <= last
 
 
 def _nth_weekday(y, m, wd, n):
-    import calendar
     days = [d for d in range(1, calendar.monthrange(y, m)[1] + 1) if date(y, m, d).weekday() == wd]
     try:
         return days[n - 1] if n > 0 else days[n]
@@ -714,7 +762,7 @@ def _expand(start, rrule, until_window):
     """Genera le date di inizio di un evento ricorrente (semplificato ma copre i casi comuni)."""
     r = dict(p.split("=", 1) for p in rrule.split(";") if "=" in p)
     freq = r.get("FREQ")
-    interval = int(r.get("INTERVAL", "1"))
+    interval = max(1, int(r.get("INTERVAL", "1")))
     count = int(r["COUNT"]) if "COUNT" in r else None
     until = None
     if "UNTIL" in r:
@@ -729,7 +777,7 @@ def _expand(start, rrule, until_window):
         days = sorted(_WD[d[-2:]] for d in byday.split(",") if d[-2:] in _WD) or [start.weekday()]
         week0 = start - timedelta(days=start.weekday())
         w = 0
-        while w < 600:
+        while w < 5000:
             base = week0 + timedelta(weeks=w * interval)
             for wd in days:
                 d = base + timedelta(days=wd)
@@ -742,7 +790,7 @@ def _expand(start, rrule, until_window):
             w += 1
     elif freq == "DAILY":
         d = start
-        for _ in range(4000):
+        for _ in range(40000):
             if d > end or (count and n >= count):
                 return
             n += 1
@@ -782,7 +830,7 @@ def _expand(start, rrule, until_window):
 
 
 def parse_ics(text, color, cal_name, win_start, win_end):
-    events, overrides = [], {}
+    events, moved = [], {}
     cur = None
     for line in _ics_unfold(text):
         if line == "BEGIN:VEVENT":
@@ -811,7 +859,7 @@ def parse_ics(text, color, cal_name, win_start, win_end):
             continue
     for ev in events:
         if "RECURRENCE-ID" in ev:
-            overrides[(ev.get("UID"), ev["RECURRENCE-ID"][0])] = ev
+            moved.setdefault(ev.get("UID"), set()).add(ev["RECURRENCE-ID"][0])
     out = []
 
     def push(ev, start, allday, dur):
@@ -826,42 +874,49 @@ def parse_ics(text, color, cal_name, win_start, win_end):
         if start > win_end:
             return
         out.append({"inizio": start.isoformat(timespec="minutes"), "tutto_il_giorno": allday,
-                    "titolo": ev.get("SUMMARY", "(senza titolo)"), "luogo": ev.get("LOCATION", ""),
+                    "titolo": ev.get("SUMMARY") or L("(senza titolo)", "(no title)"), "luogo": ev.get("LOCATION", ""),
                     "colore": color, "calendario": cal_name})
 
     for ev in events:
-        if "DTSTART" not in ev or "RECURRENCE-ID" in ev:
+        if "DTSTART" not in ev:
             continue
         start, allday = ev["DTSTART"]
         dur = (ev["DTEND"][0] - start) if "DTEND" in ev else timedelta(days=1 if allday else 0, hours=0 if allday else 1)
-        if "RRULE" in ev:
+        if "RRULE" in ev and "RECURRENCE-ID" not in ev:
+            skip = ev["exdate"] | moved.get(ev.get("UID"), set())  # le date spostate sono eventi a parte / moved dates are separate events
             for s in _expand(start, ev["RRULE"], win_end):
-                if s in ev["exdate"]:
-                    continue
-                ov = overrides.get((ev.get("UID"), s))
-                if ov and "DTSTART" in ov:
-                    o_start, o_all = ov["DTSTART"]
-                    o_dur = (ov["DTEND"][0] - o_start) if "DTEND" in ov else dur
-                    push(ov, o_start, o_all, o_dur)
-                else:
+                if s not in skip:
                     push(ev, s, allday, dur)
         else:
             push(ev, start, allday, dur)
     return out
 
 
+def calendars():
+    """Calendari con un link vero / calendars with a real link."""
+    return [c for c in SEC.get("calendari_ical") or []
+            if c.get("url") and not str(c["url"]).startswith(("INSERISCI", "PASTE_HERE"))]
+
+
+def fetch_ics(url):
+    url = re.sub(r"^webcals?://", "https://", url.strip(), flags=re.I)  # Apple e Outlook danno link webcal://
+    host = urllib.parse.urlparse(url).hostname or ""
+    # il link è segreto: con i servizi noti controlliamo il certificato / the link is secret: check the certificate
+    known = re.search(r"(^|\.)(google|icloud|outlook|office365|live)\.com$", host)
+    return http_get(url, as_json=False, timeout=15, verify=bool(known)).decode("utf-8", "replace")
+
+
 def collect_calendar():
-    cals = SEC.get("calendari_ical") or []
-    cals = [c for c in cals if c.get("url") and not c["url"].startswith(("INSERISCI", "PASTE_HERE"))]
+    cals = calendars()
     if not cals:
         raise RuntimeError(L("nessun calendario: inserisci il link iCal segreto", "no calendar: add your secret iCal link"))
-    days = CFG.get("calendario", {}).get("giorni", 10)
+    days = cfg_int("calendario", "giorni", 10)
     now = now_rome()
     win_start, win_end = now - timedelta(hours=1), now + timedelta(days=days)
     out, errs, texts = [], [], []
     for c in cals:
         try:
-            text = http_get(c["url"], as_json=False, timeout=15).decode("utf-8", "replace")
+            text = fetch_ics(c["url"])
             texts.append((text, c))
             out += parse_ics(text, c.get("colore", "#5B8CFF"), c.get("nome", ""), win_start, win_end)
         except Exception as e:
@@ -905,6 +960,12 @@ def _text(el):
     return html.unescape("".join(el.itertext()).strip()) if el is not None else ""
 
 
+def _web_link(u):
+    """Solo indirizzi web: un feed non deve poter eseguire codice nella pagina / web addresses only."""
+    u = (u or "").strip()
+    return u if u.lower().startswith(("http://", "https://")) else ""
+
+
 def parse_feed(xml_bytes, source):
     root = ET.fromstring(xml_bytes)
     items = []
@@ -923,7 +984,7 @@ def parse_feed(xml_bytes, source):
                 desc = (it.findtext("description") or "") + (it.findtext("content:encoded", namespaces=_NS) or "")
                 m = _IMG.search(desc)
                 img = m.group(1) if m else None
-            items.append({"titolo": _text(it.find("title")), "link": (it.findtext("link") or "").strip(),
+            items.append({"titolo": _text(it.find("title")), "link": _web_link(it.findtext("link")),
                           "data": _rss_date(it.findtext("pubDate")), "immagine": img, "fonte": source})
     else:  # Atom
         for en in root.findall("atom:entry", _NS):
@@ -937,7 +998,7 @@ def parse_feed(xml_bytes, source):
                 mc = en.find("media:thumbnail", _NS)
             img = mc.get("url") if mc is not None else (m.group(1) if m else None)
             items.append({"titolo": _text(en.find("atom:title", _NS)),
-                          "link": link.get("href") if link is not None else "",
+                          "link": _web_link(link.get("href")) if link is not None else "",
                           "data": _rss_date(en.findtext("atom:published", namespaces=_NS)
                                             or en.findtext("atom:updated", namespaces=_NS)),
                           "immagine": img, "fonte": source})
@@ -1275,7 +1336,7 @@ def collect_devices():
             item["online"] = True
             item.update(self_info())
         else:
-            item["online"] = ping(d["ip"])
+            item["online"] = ping(d.get("ip") or "")
             if d.get("salute") and item["online"] is not False:
                 try:  # piccolo programma "salute" (extra/salute.py) installato su un altro dispositivo
                     item.update(http_get(d["salute"], timeout=4))
@@ -1289,7 +1350,7 @@ def collect_devices():
 def wake(dev_id):
     d = next((x for x in CFG.get("dispositivi", []) if x.get("id") == dev_id and x.get("mac")), None)
     if not d:
-        raise ValueError("dispositivo sconosciuto")
+        raise ValueError(L("dispositivo sconosciuto", "unknown device"))
     mac = bytes.fromhex(d["mac"].replace(":", "").replace("-", ""))
     pkt = b"\xff" * 6 + mac * 16
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1403,10 +1464,12 @@ def restart_app(name, auto=False):
     global _dirty
     a = app_by_truenas(name)
     if not a:
-        raise ValueError("app sconosciuta")
-    if name in _restarting:
+        raise ValueError(L("app sconosciuta", "unknown app"))
+    with LOCK:
+        busy = name in _restarting
+        _restarting.add(name)
+    if busy:
         raise RuntimeError(L("riavvio già in corso", "restart already in progress"))
-    _restarting.add(name)
     try:
         c = CFG.get("truenas", {})
         with TrueNASWS(c.get("url", ""), tn_key()) as tn:
@@ -1455,20 +1518,30 @@ def _auto_restart(a, giu_da, n):
         save_state()
 
 
+def find_monitor(mons, name):
+    """Monitor di Uptime Kuma per un'app: prima il nome uguale ("Immich"), poi quello che lo contiene ("Immich ML").
+    Uptime Kuma monitor of an app: exact name first, then a name that contains it."""
+    nm = lambda v: re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+    bare = lambda v: re.sub(r"^(HTTPS?|DNS|Ping|TCP|Keyword)\s+", "", str(v or ""), flags=re.I)
+    n = nm(name)
+    if not n:
+        return None
+    return (next((m for m in mons if n in (nm(m["nome"]), nm(bare(m["nome"])))), None)
+            or next((m for m in mons if n in nm(m["nome"])), None))
+
+
 def auto_restart_check():
     cfg = CFG.get("riavvio_automatico", {})
     if not cfg.get("attivo"):
         return
-    wait = cfg.get("minuti", 5) * 60
+    wait = cfg_int("riavvio_automatico", "minuti", 5) * 60
     mons = ((SOURCES.get("kuma") or {}).get("data") or {}).get("monitor", [])
-    P.setdefault("tentativi", {})
-    nm = lambda v: re.sub(r"[^a-z0-9]", "", v.lower())
     for g in CFG.get("app", []):
         for a in g.get("app", []):
             name = a.get("truenas")
             if not name or not a.get("monitor") or name in _restarting:
                 continue
-            m = next((x for x in mons if nm(a["monitor"]) in nm(x["nome"])), None)
+            m = find_monitor(mons, a["monitor"])
             if not m or m.get("stato") != 0 or not m.get("giu_da"):
                 continue
             giu = m["giu_da"]
@@ -1571,8 +1644,8 @@ def build_payload():
         src = {k: dict(v) for k, v in SOURCES.items()}
         eventi = list(P["eventi"][:12])
     if src.get("kuma", {}).get("data"):
-        for m in src["kuma"]["data"]["monitor"]:
-            m["storia"] = strips.get(m["nome"], [None] * hours)
+        src["kuma"]["data"] = {"monitor": [{**m, "storia": strips.get(m["nome"], [None] * hours)}
+                                           for m in src["kuma"]["data"]["monitor"]]}
     return {
         "ora": now_rome().isoformat(timespec="seconds"),
         "ts": time.time(),
@@ -1583,12 +1656,12 @@ def build_payload():
         "eventi": eventi,
         "layout": load_json(LAYOUT_FILE, []),
         "riavvio": {"attivo": bool(CFG.get("riavvio_automatico", {}).get("attivo")),
-                    "minuti": CFG.get("riavvio_automatico", {}).get("minuti", 5)},
+                    "minuti": cfg_int("riavvio_automatico", "minuti", 5)},
         "riavvii": dict(P["riavvii"]),
         "attivi": active_widgets(),
         "primo_avvio": first_run(),
         "lingua": CFG.get("lingua"),  # None al primo avvio: la pagina usa la lingua del browser
-        "tema": CFG.get("tema") if CFG.get("tema") in ("classic", "journal", "breath") else "classic",
+        "tema": CFG.get("tema") if CFG.get("tema") in THEMES else "classic",
         "link_truenas": _link("truenas", "truenas"),
         "link_uptime": _link("uptime_kuma", "uptime"),
         "link_adguard": _link("adguard", "adguard"),
@@ -1623,7 +1696,6 @@ def _link(section, app_name):
 
 def active_widgets():
     """Widget da mostrare: solo quelli dei servizi configurati."""
-    cal = [c for c in (SEC.get("calendari_ical") or []) if c.get("url") and not str(c["url"]).startswith(("INSERISCI", "PASTE_HERE"))]
     on = {
         "adg": bool(CFG.get("adguard") or CFG.get("pihole")),
         "pve": bool(CFG.get("proxmox", {}).get("url")),
@@ -1633,7 +1705,7 @@ def active_widgets():
         "bak": bool(CFG.get("truenas", {}).get("url")),
         "dev": bool(CFG.get("dispositivi")),
         "act": True,
-        "cal": bool(cal),
+        "cal": bool(calendars()),
         "doc": bool(CFG.get("paperless", {}).get("url")),
         "rss": bool(CFG.get("rss")),
         "scr": bool(CFG.get("scrutiny", {}).get("url")),  # non è un widget: serve al riquadro NAS
@@ -1757,7 +1829,7 @@ def test_service(kind, c, sec):
         if not u and isinstance(c.get("indice"), int):  # link già salvato (non viene mai mandato alla pagina)
             old = SEC.get("calendari_ical") or []
             u = old[c["indice"]].get("url", "") if c["indice"] < len(old) else ""
-        t = http_get(u, as_json=False, timeout=15).decode("utf-8", "replace")
+        t = fetch_ics(u)
         if "BEGIN:VCALENDAR" not in t:
             raise RuntimeError(L("non è un link iCal", "not an iCal link"))
         return L(f"collegato · {t.count('BEGIN:VEVENT')} eventi", f"connected · {t.count('BEGIN:VEVENT')} events")
@@ -1841,8 +1913,6 @@ def _cookie_key():
 
 
 def session_token():
-    import hashlib
-    import hmac
     pw = page_password() or ""
     return hmac.new(_cookie_key(), b"hommet:" + hashlib.sha256(pw.encode()).digest(), "sha256").hexdigest()
 
@@ -1880,7 +1950,6 @@ def login_ok(ip):
 
 def is_local(ip):
     """Rete di casa, questo computer o Tailscale / home network, this machine or Tailscale."""
-    import ipaddress
     try:
         a = ipaddress.ip_address(ip.split("%")[0])
     except ValueError:
@@ -1899,15 +1968,19 @@ def setup_allowed(handler):
 def is_logged_in(handler):
     if not page_password():
         return True
-    import hmac
-    from http.cookies import SimpleCookie
-    c = SimpleCookie(handler.headers.get("Cookie") or "")
-    v = c.get("hommet")
-    return bool(v) and hmac.compare_digest(v.value, session_token())
+    # letto a mano: i cookie di altri servizi sullo stesso indirizzo (stesso IP, altra porta) non devono disturbare
+    # parsed by hand: cookies of other services on the same address (same IP, other port) must not get in the way
+    want = session_token().encode()
+    for part in (handler.headers.get("Cookie") or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == "hommet" and hmac.compare_digest(v.encode("utf-8", "replace"), want):
+            return True
+    return False
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "Hommet"
+    timeout = 60  # chiude le connessioni lasciate aperte (es. telefono uscito dal Wi-Fi) / drops abandoned connections
 
     def log_message(self, *a):
         pass
@@ -1926,24 +1999,34 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, code, obj, cookie=None):
+        self._send(code, json.dumps(obj).encode(), "application/json", cookie=cookie)
+
+    def _denied(self):
+        """Risponde e ritorna True se chi chiede non può entrare / replies and returns True if not allowed."""
+        if is_logged_in(self) or setup_allowed(self):
+            return False
+        if first_run():
+            self._json(403, {"errore": L("La prima configurazione si può fare solo dalla rete di casa.",
+                                         "First setup can only be done from your home network.")})
+        else:
+            self._json(401, {"login": True})
+        return True
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path == "/health":  # per Docker e Uptime Kuma / for Docker and Uptime Kuma
             return self._send(200, b"ok", "text/plain")
-        if path.startswith("/api/") and not (is_logged_in(self) or setup_allowed(self)):
-            if first_run():
-                return self._send(403, json.dumps({"errore": L(
-                    "La prima configurazione si può fare solo dalla rete di casa.",
-                    "First setup can only be done from your home network.")}).encode(), "application/json")
-            return self._send(401, b'{"login":true}', "application/json")
+        if path.startswith("/api/") and self._denied():
+            return
         if path == "/api/config":
-            return self._send(200, json.dumps(config_view()).encode(), "application/json")
+            return self._json(200, config_view())
         if path == "/api/dati":
-            return self._send(200, json.dumps(build_payload()).encode(), "application/json")
+            return self._json(200, build_payload())
         if path == "/":
             path = "/index.html"
         full = os.path.normpath(os.path.join(STATIC_DIR, path.lstrip("/")))
-        if not full.startswith(STATIC_DIR) or not os.path.isfile(full):
+        if not full.startswith(STATIC_DIR + os.sep) or not os.path.isfile(full):
             return self._send(404, b"non trovato", "text/plain")
         ext = os.path.splitext(full)[1]
         st = os.stat(full)
@@ -1965,55 +2048,52 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if self.headers.get("X-Hommet") != "1":  # blocca richieste da altri siti
             return self._send(403, b"vietato", "text/plain")
-        n = min(int(self.headers.get("Content-Length") or 0), 65536)
         try:
+            n = max(0, min(int(self.headers.get("Content-Length") or 0), 1 << 20))
             body = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             body = {}
+        if not isinstance(body, dict):
+            body = {}
         if path == "/api/login":
-            import hmac
             ip = self.client_address[0]
             if login_blocked(ip):
                 time.sleep(1.5)
-                return self._send(429, json.dumps({"ok": False, "bloccato": True}).encode(), "application/json")
+                return self._json(429, {"ok": False, "bloccato": True})
             pw = page_password()
             if pw and hmac.compare_digest(str(body.get("password", "")).encode(), pw.encode()):
                 login_ok(ip)
-                return self._send(200, b'{"ok":true}', "application/json",
+                return self._json(200, {"ok": True},
                                   cookie=f"hommet={session_token()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
             login_failed(ip)
             time.sleep(1.5)  # rallenta chi prova a indovinare
-            return self._send(401, b'{"ok":false}', "application/json")
-        if not (is_logged_in(self) or setup_allowed(self)):
-            if first_run():
-                return self._send(403, json.dumps({"errore": L(
-                    "La prima configurazione si può fare solo dalla rete di casa.",
-                    "First setup can only be done from your home network.")}).encode(), "application/json")
-            return self._send(401, b'{"login":true}', "application/json")
+            return self._json(401, {"ok": False})
+        if self._denied():
+            return
         try:
             if path == "/api/config":
                 save_config(body)
-                return self._send(200, b'{"ok":true}', "application/json")
+                return self._json(200, {"ok": True})
             if path == "/api/prova":
                 _TL.lang = "en" if body.get("lingua") == "en" else "it" if body.get("lingua") == "it" else LANG
                 try:
                     msg = test_service(str(body.get("servizio")), body.get("impostazioni") or {}, body.get("segreti") or {})
-                    return self._send(200, json.dumps({"ok": True, "msg": msg}).encode(), "application/json")
+                    return self._json(200, {"ok": True, "msg": msg})
                 except Exception as e:
-                    return self._send(200, json.dumps({"ok": False, "msg": short_err(e)}).encode(), "application/json")
+                    return self._json(200, {"ok": False, "msg": short_err(e)})
             if path == "/api/accendi":
                 wake(body.get("id"))
                 threading.Timer(20, lambda: _wake.get("dispositivi") and _wake["dispositivi"].set()).start()
-                return self._send(200, b'{"ok":true}', "application/json")
+                return self._json(200, {"ok": True})
             if path == "/api/spegni":
                 shutdown(body.get("id"))
                 threading.Timer(30, lambda: _wake.get("dispositivi") and _wake["dispositivi"].set()).start()
-                return self._send(200, b'{"ok":true}', "application/json")
+                return self._json(200, {"ok": True})
             if path == "/api/chiave_ssh":
-                return self._send(200, json.dumps({"chiave": ssh_public_key()}).encode(), "application/json")
+                return self._json(200, {"chiave": ssh_public_key()})
             if path == "/api/riavvia":
                 restart_app(body.get("app"))
-                return self._send(200, b'{"ok":true}', "application/json")
+                return self._json(200, {"ok": True})
             if path == "/api/disposizione":
                 lay = body.get("disposizione")
                 if not isinstance(lay, list):
@@ -2023,24 +2103,21 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(x, dict) and (x.get("id") in WIDGET_IDS or CUSTOM_ID.fullmatch(str(x.get("id")))):
                         clean.append({"id": x["id"], "w": x.get("w") if x.get("w") in (1, 2, 4) else 1,
                                       "on": bool(x.get("on", True))})
-                os.makedirs(DATA_DIR, exist_ok=True)
-                with open(LAYOUT_FILE + ".tmp", "w", encoding="utf-8") as f:
-                    json.dump(clean, f)
-                os.replace(LAYOUT_FILE + ".tmp", LAYOUT_FILE)
-                return self._send(200, b'{"ok":true}', "application/json")
+                _write_json(LAYOUT_FILE, clean)
+                return self._json(200, {"ok": True})
             if path == "/api/tema":  # cambio tema al volo, senza riavvio / switch theme live, no restart
                 t = body.get("tema")
-                if t not in ("classic", "journal", "breath"):
+                if t not in THEMES:
                     raise ValueError("tema non valido")
                 CFG["tema"] = t
                 _write_json(CFG_FILE, _remap(CFG, KEYS_IT_EN))
-                return self._send(200, b'{"ok":true}', "application/json")
+                return self._json(200, {"ok": True})
             if path == "/api/aggiorna":
                 for ev in _wake.values():
                     ev.set()
-                return self._send(200, b'{"ok":true}', "application/json")
+                return self._json(200, {"ok": True})
         except Exception as e:
-            return self._send(400, json.dumps({"ok": False, "errore": str(e)}).encode(), "application/json")
+            return self._json(400, {"ok": False, "errore": str(e)})
         self._send(404, b"non trovato", "text/plain")
 
 
@@ -2067,7 +2144,6 @@ def main():
     else:
         log(L("ATTENZIONE: pagina SENZA password (impostala dall'ingranaggio ⚙ o con HOMMET_PASSWORD)", "WARNING: page has NO password (set one from the ⚙ gear or with HOMMET_PASSWORD)"))
     threading.Thread(target=saver, daemon=True).start()
-    import signal
 
     def _stop(*_):
         save_state(force=True)
