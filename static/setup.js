@@ -37,7 +37,7 @@
     const c = W.cfg, on = isOn(id);
     if (id === "calendario") { W.on.calendario = !on; if (!on && !W.cals.length) W.cals.push({ nome: Tx("Personale", "Personal"), colore: "#5B8CFF", url: "", presente: false }); return; }
     if (id === "hetzner") { W.on.hetzner = !on; return; }
-    if (id === "adguard") { c.adguard = on ? [] : [{ nome: "AdGuard", url: "http://", utente_segreto: "adguard_1_username", password_segreta: "adguard_1_password" }]; return; }
+    if (id === "adguard") { c.adguard = on ? [] : [newAdguard(1)]; return; }
     if (id === "rss") { c.rss = on ? [] : [{ nome: "", url: "" }]; return; }
     if (id === "pihole") { c.pihole = on ? [] : [newPihole(1)]; return; }
     if (id === "custom") { c.custom = on ? [] : [newCustom()]; return; }
@@ -45,6 +45,10 @@
     else c[id] = id === "truenas" ? { url: "https://", pool: "" } : id === "uptime_kuma" ? { url: "http://", pagina: "" }
       : id === "proxmox" ? { url: "https://" } : id === "home_assistant" ? { url: "http://", entities: [] } : { url: "http://" };
   }
+  // numero libero: dopo aver tolto un server, quello nuovo non deve usare la password di un altro
+  // free number: after removing a server, a new one must not reuse another one's password
+  function freeNum(list, kind) { let n = 1; while (W.present[`${kind}_${n}_password`] || (list || []).some(a => a.password_segreta === `${kind}_${n}_password`)) n++; return n; }
+  const newAdguard = n => ({ nome: n > 1 ? "AdGuard " + n : "AdGuard", url: "http://", utente_segreto: `adguard_${n}_username`, password_segreta: `adguard_${n}_password` });
   const newPihole = n => ({ nome: n > 1 ? "Pi-hole " + n : "Pi-hole", url: "http://", password_segreta: `pihole_${n}_password` });
   function newCustom() {
     const used = new Set((W.cfg.custom || []).map(x => x.id));
@@ -175,10 +179,13 @@
   const STEPS = [step1, step2, step3, step4];
   async function loadSshKey() {
     if (W.sshKey || W.sshLoading) return;
+    const w0 = W;
+    let key = "";
     W.sshLoading = true;
-    try { const r = await post("/api/chiave_ssh", {}); const j = await r.json(); W.sshKey = j.chiave || (j.errore ? "⚠ " + j.errore : ""); }
-    catch (err) { W.sshKey = ""; }
-    W.sshLoading = false;
+    try { const r = await post("/api/chiave_ssh", {}); const j = await r.json(); key = j.chiave || (j.errore ? "⚠ " + j.errore : ""); }
+    catch (err) {}
+    if (W !== w0) return;
+    W.sshKey = key; W.sshLoading = false;
     const el = document.getElementById("sshkey"); if (el) el.textContent = W.sshKey;
   }
   function draw() {
@@ -226,7 +233,7 @@
   });
 
   async function runTest(id, i) {
-    const c = W.cfg, key = ["adguard", "rss", "pihole", "custom"].includes(id) ? id + i : id === "calendario" ? "cal" + i : id;
+    const w0 = W, c = W.cfg, key = ["adguard", "rss", "pihole", "custom"].includes(id) ? id + i : id === "calendario" ? "cal" + i : id;
     let body = { servizio: id, impostazioni: {}, segreti: {} };
     if (id === "truenas") body = { servizio: id, impostazioni: c.truenas, segreti: { truenas_chiave_api: W.sec.truenas_chiave_api || "" } };
     else if (id === "uptime_kuma" || id === "scrutiny") body.impostazioni = c[id];
@@ -241,12 +248,12 @@
     else if (id === "custom") { const w = c.custom[i]; body.impostazioni = { ...w, token: W.sec[w.token_segreto] || "" }; }
     body.lingua = LANG;
     W.res[key] = { busy: true, msg: Tx("prova in corso…", "testing…") }; draw();
-    try { const r = await post("/api/prova", body); const j = await r.json(); W.res[key] = { ok: j.ok, msg: j.ok ? j.msg : (j.msg || "errore") }; }
-    catch (err) { W.res[key] = { ok: false, msg: Tx("nessuna risposta", "no response") }; }
-    if (id === "calendario" && i === 0) W.res.calendario = W.res[key];
-    if (id === "adguard" && i === 0) W.res.adguard = W.res[key];
-    if (id === "rss" && i === 0) W.res.rss = W.res[key];
-    if ((id === "pihole" || id === "custom") && i === 0) W.res[id] = W.res[key];
+    let out;
+    try { const r = await post("/api/prova", body); const j = await r.json(); out = { ok: j.ok, msg: j.msg || Tx("errore", "error") }; }
+    catch (err) { out = { ok: false, msg: Tx("nessuna risposta", "no response") }; }
+    if (W !== w0) return; // impostazioni chiuse nel frattempo / settings closed meanwhile
+    W.res[key] = out;
+    if (i === 0) W.res[id] = out;
     if (window.SETUP_OPEN) draw();
   }
 
@@ -283,6 +290,9 @@
     (c.app || []).forEach(g => { g.app = (g.app || []).filter(a => a.nome || a.url); g.app.forEach(a => Object.keys(a).forEach(k => { if (a[k] === "") delete a[k]; })); });
     c.dispositivi = (c.dispositivi || []).filter(d => d.nome || d.ip);
     c.dispositivi.forEach((d, i) => { d.id = d.id || "d" + (i + 1) + Date.now().toString(36).slice(-3); Object.keys(d).forEach(k => { if (d[k] === "") delete d[k]; }); });
+    // chiavi di server e widget tolti: si cancellano / keys of removed servers and widgets: deleted
+    const used = new Set([...(c.adguard || []), ...(c.pihole || []), ...c.custom].flatMap(x => [x.utente_segreto, x.password_segreta, x.token_segreto]));
+    Object.keys({ ...W.present, ...segreti }).forEach(k => { if (/^(adguard|pihole|custom)_/.test(k) && !used.has(k)) segreti[k] = null; });
     const body = { impostazioni: c, segreti, calendari: W.on.calendario ? W.cals.map(k => ({ nome: k.nome, colore: k.colore, url: k.url, indice: k.presente ? k.oi : null })) : [] };
     const btn = document.querySelector("[data-save]"); btn.textContent = Tx("Salvataggio…", "Saving…"); btn.disabled = true;
     try {
@@ -315,10 +325,10 @@
     if (b.dataset.test) { runTest(b.dataset.test, +(b.dataset.i || 0)); return; }
     if (b.dataset.add) {
       const a = b.dataset.add, c = W.cfg;
-      if (a === "adguard") { const n = c.adguard.length + 1; c.adguard.push({ nome: "AdGuard " + n, url: "http://", utente_segreto: `adguard_${n}_username`, password_segreta: `adguard_${n}_password` }); }
+      if (a === "adguard") c.adguard.push(newAdguard(freeNum(c.adguard, "adguard")));
       else if (a === "cal") W.cals.push({ nome: "", colore: "#F07A62", url: "", presente: false });
       else if (a === "rss") c.rss.push({ nome: "", url: "" });
-      else if (a === "pihole") c.pihole.push(newPihole(c.pihole.length + 1));
+      else if (a === "pihole") c.pihole.push(newPihole(freeNum(c.pihole, "pihole")));
       else if (a === "custom") c.custom.push(newCustom());
       else if (a.startsWith("cf.")) { const w = c.custom[+a.split(".")[1]]; (w.campi = w.campi || []).push({ etichetta: "", percorso: "", unita: "" }); }
       else if (a === "group") c.app.push({ gruppo: Tx("Nuovo gruppo", "New group"), app: [{ nome: "", url: "http://", icona: "" }] });
@@ -329,6 +339,8 @@
     if (b.dataset.del) {
       if (b.dataset.del.startsWith("cal.")) W.cals.splice(+b.dataset.del.split(".")[1], 1);
       else { const [o, k] = getParent(W.cfg, b.dataset.del); o.splice(+k, 1); }
+      const kind = b.dataset.del.split(".")[0]; // gli esiti delle prove seguono la posizione: da rifare / test results follow the position: clear them
+      Object.keys(W.res).forEach(k => { if (k === kind || /^\d+$/.test(k.slice(kind.length)) && k.startsWith(kind) || kind === "cal" && k === "calendario") delete W.res[k]; });
       draw(); return;
     }
     if (b.dataset.step !== undefined) { const err = validate(); if (err) return alertErr(err); W.step = +b.dataset.step; draw(); scrollTo(0, 0); return; }

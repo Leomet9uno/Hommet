@@ -27,7 +27,7 @@ Internal variable names and some comments are in Italian (the project started as
 
 1. **Server**: add `collect_myservice()` that reads its settings from `CFG`, its keys with `secret("…")`, and calls `set_source("myservice", {...})`. Register it in `JOBS` with a refresh interval, and add it to `active_widgets()` so the widget only shows when configured.
 2. **Setup**: add a test in `test_service()` and a card in `SERVICES` / `serviceBody()` in `static/setup.js`.
-3. **Page**: add `renderMyservice()` in `static/app.js`, register it in `WIDGETS` and `DEFAULT_LAYOUT`. Use `T(it, en)` for every text.
+3. **Page**: add `renderMyservice()` in `static/app.js`, register it in `WIDGETS` and `BASE_LAYOUT`. Use `T(it, en)` for every text.
 4. Keep it light: one request every minute or less, timeouts on every call, never send secrets to the browser.
 
 ## Pull requests
