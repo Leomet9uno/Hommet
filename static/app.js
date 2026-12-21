@@ -111,6 +111,9 @@ function greeting(h) {
   return T("Buonanotte", "Good night");
 }
 
+// versione di Hommet accanto al nome, in ogni tema / Hommet version next to the name, in every theme
+const verTag = () => (D.versione ? `<small class="ver" title="${T("Versione di Hommet", "Hommet version")}">v${esc(D.versione)}</small>` : "");
+
 function renderTop() {
   const t = src("truenas");
   let right = "";
@@ -121,7 +124,7 @@ function renderTop() {
   }
   const parts = (D.nome || "Hommet").split(" ");
   const brand = parts.length > 1 ? `${esc(parts[0])} <em>${esc(parts.slice(1).join(" "))}</em>` : esc(D.nome || "Hommet");
-  return `<div class="top" id="top"><div class="brand">${brand}</div>
+  return `<div class="top" id="top"><div class="brand">${brand}${verTag()}</div>
     <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
     <div class="nasok">${right}</div><button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>`;
 }
@@ -214,7 +217,7 @@ function renderJournalHead() {
   const now = new Date(), p = heroParts(), who = D.persona || "";
   const t = src("truenas"), nasState = isActive("nas") && t.data && !t.err ? `${esc(t.data.nome)} · ${T("acceso da", "up for")} ${since(Date.now() / 1000 - t.data.acceso_da)}`
     : isActive("nas") && t.err ? `<span class="hk">${T("NAS non raggiungibile", "NAS unreachable")}</span>` : "";
-  return `<header class="jmast" id="top"><div class="jbar"><span class="jname">${esc(D.nome || "Hommet")}<i> · ${T("il giornale della casa", "the home gazette")}</i></span>
+  return `<header class="jmast" id="top"><div class="jbar"><span class="jname">${esc(D.nome || "Hommet")}<i> · ${T("il giornale della casa", "the home gazette")}</i>${verTag()}</span>
       <span class="jdate" id="clock">${longDate(now)}</span>
       <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
       <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div></header>
@@ -261,7 +264,7 @@ function renderBreathHead() {
     : p.down.length === 1 ? T(`${esc(p.down[0].nome)}<br>non risponde.`, `${esc(p.down[0].nome)}<br>is down.`)
     : state === "ko" ? T("Qualcosa<br>non va.", "Something's<br>wrong.") : T("Quasi tutto<br>bene.", "Almost<br>all good.");
   const sub = [mons.length && !kumaBlind() ? T(`${on} servizi su ${mons.length}`, `${on} of ${mons.length} services`) : "", p.bakKo.length ? T("backup non riuscito", "backup failed") : ""].filter(Boolean).join(" · ");
-  return `<div class="rtop" id="top"><span class="rbrand">${esc(D.nome || "Hommet")}</span><span class="rclock mono" id="clock">${longDate(now)}</span>
+  return `<div class="rtop" id="top"><span class="rbrand">${esc(D.nome || "Hommet")}${verTag()}</span><span class="rclock mono" id="clock">${longDate(now)}</span>
       <form class="search" id="cerca" autocomplete="off">${SEARCH}<input id="q" placeholder="${T("Cerca su Google o tra le app", "Search Google or your apps")}" enterkeyhint="search"><kbd>/</kbd></form>
       <button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>
     <section class="rhero s-${state}"><div class="rorb"><i class="rr r3"></i><i class="rr r2"></i><i class="rr r1"></i>

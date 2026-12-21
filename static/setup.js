@@ -115,8 +115,8 @@
   function step1() {
     const pwHas = W.present.password_pagina;
     return `<div class="s1"><div><div class="eyebrow">${W.first ? Tx("Benvenuto · prima configurazione", "Welcome · first setup") : Tx("Impostazioni · generale", "Settings · general")}</div>
-      <h1>${Tx("La tua casa,<br><em>in una pagina.</em>", "Your home,<br><em>on one page.</em>")}</h1>
-      <p class="lede">${Tx("Ci vogliono due minuti. Dimmi come ti chiami, scegli una password e poi colleghiamo i servizi che usi. Quelli che non hai, semplicemente non compaiono.", "It takes two minutes. Tell me your name, pick a password, then connect the services you use. The ones you don't have simply won't show up.")}</p>
+      <h1>${W.first ? Tx("La tua casa,<br><em>in una pagina.</em>", "Your home,<br><em>on one page.</em>") : Tx("Le tue<br><em>impostazioni.</em>", "Your<br><em>settings.</em>")}</h1>
+      <p class="lede">${!W.first ? Tx("È già tutto configurato: cambia solo quello che ti serve e premi Salva. Per uscire senza cambiare niente premi ✕.", "Everything is already set up: change only what you need and press Save. To leave without changes press ✕.") : Tx("Ci vogliono due minuti. Dimmi come ti chiami, scegli una password e poi colleghiamo i servizi che usi. Quelli che non hai, semplicemente non compaiono.", "It takes two minutes. Tell me your name, pick a password, then connect the services you use. The ones you don't have simply won't show up.")}</p>
       <div class="pv"><span class="t2">${Tx("Anteprima del saluto", "Greeting preview")}</span><b>${typeof greeting === "function" ? greeting(new Date().getHours()) : "Hi"}${W.cfg.persona ? `, <em>${e(W.cfg.persona)}.</em>` : "."}</b></div></div>
       <div class="card sform">
         ${field(Tx("Come ti chiami?", "What's your name?"), "persona", W.cfg.persona, { wide: 1 })}
@@ -195,8 +195,8 @@
       <div class="stop"><div class="brand">${brand.length > 1 ? `${e(brand[0])} <em>${e(brand.slice(1).join(" "))}</em>` : e(brand[0])}</div>
       <div class="steps">${names.map((n, i) => `<button data-step="${i}" class="${i < W.step ? "fin" : i === W.step ? "cur" : ""}" title="${n}"><i></i><span>${n}</span></button>`).join("")}<span class="mono t2">${W.step + 1} ${Tx("di", "of")} 4</span>${W.first ? "" : `<button class="edbtn" data-close title="${Tx("Chiudi senza salvare", "Close without saving")}">✕</button>`}</div></div>
       <div class="sbodyw">${STEPS[W.step]()}</div>
-      <div class="sfoot"><span class="t2">${W.step === 0 ? Tx("Potrai cambiare tutto dopo, dall'ingranaggio ⚙", "You can change everything later from the ⚙ gear") : ""}</span>
-      <div>${W.step ? `<button class="btn ghost" data-prev>← ${Tx("Indietro", "Back")}</button>` : ""}${W.step < 3 ? `<button class="btn light" data-next>${Tx("Avanti", "Next")} →</button>` : `<button class="btn light" data-save>${W.first ? Tx("Salva e apri Hommet", "Save and open Hommet") : Tx("Salva", "Save")}</button>`}</div></div></div>`;
+      <div class="sfoot"><span class="t2">${W.first && W.step === 0 ? Tx("Potrai cambiare tutto dopo, dall'ingranaggio ⚙", "You can change everything later from the ⚙ gear") : ""}</span>
+      <div>${W.step ? `<button class="btn ghost" data-prev>← ${Tx("Indietro", "Back")}</button>` : ""}${W.step < 3 ? `<button class="btn ${W.first ? "light" : "ghost"}" data-next>${Tx("Avanti", "Next")} →</button>` : ""}${W.first && W.step < 3 ? "" : `<button class="btn light" data-save>${W.first ? Tx("Salva e apri Hommet", "Save and open Hommet") : Tx("Salva", "Save")}</button>`}</div></div></div>`;
     document.getElementById("tab").style.display = "none";
     document.getElementById("app").classList.add("plain");
     document.documentElement.classList.add("free");
@@ -304,7 +304,7 @@
         try { const t = await fetch("/api/dati", { cache: "no-store" }); if (t.status === 200 || t.status === 401) { location.reload(); return; } } catch (err) {}
       }
       location.reload();
-    } catch (err) { btn.disabled = false; btn.textContent = Tx("Riprova", "Try again"); const s = document.getElementById("serr"); if (s) s.textContent = err.message; }
+    } catch (err) { btn.disabled = false; btn.textContent = Tx("Riprova", "Try again"); const s = document.getElementById("serr"); if (s) s.textContent = err.message; else alertErr(err.message); }
   }
 
   document.addEventListener("click", async ev => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+- **Version on the home page**: a small number next to the name, in all three themes. No need to open Settings to check it.
+- **Settings no longer look like the first setup**: once Hommet is configured, ⚙ opens on "Your settings" with **Save** on every step, so there is no need to go through all four.
+
 ## 0.9.2
 Check-up of the whole code: fixes and cleanup, no change to how the themes look.
 - **No more false "all good"**: when every AdGuard/Pi-hole is down the page now says so (it kept showing them as active); when Uptime Kuma itself stops answering, the greeting says it can't tell how the services are.
