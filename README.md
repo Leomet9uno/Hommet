@@ -18,6 +18,8 @@ Available in **English** and **Italian**. Everything is set up **from the browse
 - **Restart stuck apps**: one click (or automatically) restarts a TrueNAS app that stopped responding.
 - **Setup in the browser**: a 4-step wizard with a **Test** button for every service; change anything later from the ⚙ gear.
 - **Optional page password.**
+- **Names the cause, not just the symptoms**: when several apps go down together, it checks the machine they run on and says "it's probably the NAS".
+- **Space forecast**: "at the current pace it fills up in 14 months", for the NAS and Hetzner (after 7 days of measurements).
 
 ## Widgets
 
@@ -75,6 +77,12 @@ Everything you set in the browser is stored in the `config` folder:
 - **`secrets.json`**: passwords, API keys and calendar links. It is only readable by its owner, and Hommet **never sends secrets back to the browser**: saved keys show as "••••••".
 
 You can still edit these files by hand if you prefer (see `config/settings.example.json` and `config/secrets.example.json`), then restart Hommet.
+
+### Backup and restore
+
+In ⚙, step 1, **Download backup** saves one file with settings, widget layout and space measurements. Passwords, keys, calendar links and the SSH key are left out unless you tick **Also include passwords and keys**: then they are encrypted with a password you choose (the page password is asked too). Without that password they can't be recovered.
+
+To restore, press **Restore from file**, in ⚙ or on the first page of a freshly installed Hommet. The previous settings stay in `config/*.before-restore.json`. The addresses of your services are readable in the file: don't publish it.
 
 ### Where to find the keys
 

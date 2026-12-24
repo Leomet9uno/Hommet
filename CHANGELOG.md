@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+- **Backup and restore** in ⚙ Settings: one file with settings, layout and space measurements. Passwords, keys, calendar links and Hommet's SSH key are left out, or included **encrypted** with a password you choose (the page password is asked too). Restore it from ⚙ or from the first setup page of a new Hommet; if keys are missing it lists which ones to type in again.
+- **Plain-words diagnosis**: when several services go down together, Hommet checks the machine they run on and says "It's probably the NAS" (off, just restarted, or on but with its apps down) or "your home network", instead of listing separate problems. In all three themes.
+- **Space forecast**: "At the current pace it fills up in 14 months", for the NAS and the Hetzner Storage Box. Hommet starts measuring from this version: the first estimate appears after 7 days, and is marked as early for the first 30.
+- **Automatic restart** no longer wastes its attempts while the NAS itself is unreachable.
+
 ## 0.9.3
 - **Version on the home page**: a small number next to the name, in all three themes. No need to open Settings to check it.
 - **Settings no longer look like the first setup**: once Hommet is configured, ⚙ opens on "Your settings" with **Save** on every step, so there is no need to go through all four.

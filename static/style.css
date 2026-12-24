@@ -394,6 +394,8 @@ button.badge.ask{background:#E7B65A;color:#11100E}
 .hz .t2 b{font-family:GM;font-weight:500;font-size:12px;color:var(--soft)}
 .hzb{height:4px;border-radius:4px;background:var(--line);margin-top:6px;overflow:hidden}
 .hzb i{display:block;height:100%;background:#4FB083;border-radius:4px}
+.fc{font-size:12px;line-height:1.4;color:var(--muted);margin-top:7px}.fc b{font-weight:600;color:var(--soft)}.fc b.hw{color:#E3B45C}.fc b.hk{color:var(--coral-ink)}
+.cap+.fc{margin:-6px 0 14px}
 .hzb i.hw{background:#E3B45C}.hzb i.hk{background:#F07A62}
 
 /* ---------- Montserrat: titoli in grassetto, più piccoli perché è un carattere largo */
@@ -611,3 +613,12 @@ html.free,html.free body{height:auto!important;overflow:auto!important}
   .top .nasok{order:2;flex-basis:100%}
   .top .search{order:3}
 }
+
+/* 0.10 backup nelle impostazioni / backup in settings */
+.bkc{margin-top:36px;max-width:560px}
+.bkb{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.bkpick{cursor:pointer;position:relative;overflow:hidden}
+.bkpick input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.bkpick:focus-within{border-color:rgba(240,122,98,.55)}
+.bkc .sf.chk{align-self:flex-start}.bkc .hint:empty{display:none}
+.sf.chk input:disabled+span{opacity:.5}
