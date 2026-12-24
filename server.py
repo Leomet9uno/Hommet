@@ -1597,6 +1597,24 @@ def _home_host(h):
     return is_local(h) or ("." not in h and ":" not in h and h != "") or h.endswith((".local", ".lan", ".home", ".home.arpa", ".internal"))
 
 
+_IPS = {}  # nome -> [ip o None, ora]: se il DNS si ferma insieme al resto, vale l'ultimo indirizzo / last known address
+
+
+def _machine(h):
+    """Nome → indirizzo IP: immich.casa e paperless.casa possono stare sulla stessa macchina.
+    Name → IP address: immich.home and paperless.home may be on the same machine."""
+    if not h or is_local(h):
+        return h
+    c = _IPS.get(h)
+    if not c or time.time() - c[1] > (3600 if c[0] else 600):
+        try:
+            ip = socket.getaddrinfo(h, None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        except (OSError, UnicodeError):
+            ip = c[0] if c else None
+        c = _IPS[h] = [ip, time.time()]
+    return c[0] or h
+
+
 def host_alive(host, port=None):
     """Risponde al ping, o almeno sulla porta (c'è chi blocca il ping) / answers ping, or at least on the port."""
     if ping(host):
@@ -1616,18 +1634,20 @@ def diagnose():
     """Più servizi giù insieme: cerca la macchina che li ospita e controlla se è lei il problema.
     Several services down together: find the machine that hosts them and check whether that is the problem."""
     mons = ((SOURCES.get("kuma") or {}).get("data") or {}).get("monitor", [])
+    # indirizzi cercati anche quando va tutto bene, così sono pronti se il DNS cade / looked up while all is well too
+    where = {u: _machine(_host(u)) for g in CFG.get("app", []) for u in (str(a.get("url") or "") for a in g.get("app", []))}
+    tn_url = CFG.get("truenas", {}).get("url", "")
+    nas = _machine(_host(tn_url))
     if not any(m.get("stato") == 0 for m in mons):
         return None
-    tn_url = CFG.get("truenas", {}).get("url", "")
-    nas = _host(tn_url)
-    devs = {str(d.get("ip")).lower(): d for d in CFG.get("dispositivi", []) if d.get("ip")}
+    devs = {_machine(str(d.get("ip")).lower()): d for d in CFG.get("dispositivi", []) if d.get("ip")}
     mine = {h for h, d in devs.items() if d.get("questo")} | {"localhost", "127.0.0.1", "::1"}
     groups = {}  # macchina -> {nome monitor: monitor}
     ports = {}
     for g in CFG.get("app", []):
         for a in g.get("app", []):
             m = find_monitor(mons, a.get("monitor"))
-            h = nas if a.get("truenas") and nas else _host(a.get("url"))
+            h = nas if a.get("truenas") and nas else where[str(a.get("url") or "")]
             if not m or h in mine or not (h == nas and nas or _home_host(h)):
                 continue
             groups.setdefault(h, {})[m["nome"]] = m
