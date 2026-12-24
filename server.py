@@ -193,7 +193,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.9.3"
+VERSION = "0.10.0"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):
@@ -237,6 +237,7 @@ P.setdefault("ultimo", {})      # monitor -> stato
 P.setdefault("giu_da", {})      # monitor -> ts
 P.setdefault("backup_visti", {})  # id attività -> ts fine
 P.setdefault("backup_storia", {})  # id attività -> [{"t", "ok"}]
+P.setdefault("spazio", {})      # "nas"/"hetzner" -> {"nome", "giorni": [["YYYY-MM-DD", usato, totale]]}
 for _e in P["eventi"]:
     if "testo" in _e:
         _e["testo"] = _e["testo"].replace("Backup Backup ", "Backup ")
@@ -288,6 +289,53 @@ def save_state(force=False):
             json.dump(P, f)
         os.replace(tmp, STATE_FILE)
         _dirty = False
+
+
+# ------------------------------------------------- previsioni sullo spazio / space forecast
+SPACE_KEEP = 400      # giorni di misure salvati (una al giorno) / days of measurements kept (one a day)
+SPACE_WINDOW = 90     # giorni usati per il ritmo / days used for the pace
+SPACE_MIN = 7         # giorni di misure prima di dire qualcosa / days of measurements before saying anything
+SPACE_SURE = 30       # sotto questi giorni è una "prima stima" / below this it is an "early estimate"
+
+
+def space_forecast(days, used, total):
+    """Fra quanti giorni si riempie, al ritmo degli ultimi mesi.
+    Il ritmo è la mediana delle pendenze (Theil-Sen): una copia grossa o una pulizia isolata non lo stravolge.
+    In how many days it fills up. The pace is the median of the slopes: a single big copy or cleanup barely moves it."""
+    pts = [(date.fromisoformat(d).toordinal(), u) for d, u, _ in days]
+    pts = [x for x in pts if x[0] > pts[-1][0] - SPACE_WINDOW]
+    span = pts[-1][0] - pts[0][0]
+    if span < SPACE_MIN or len(pts) < 5:
+        return {"stato": "misuro", "mancano": max(1, SPACE_MIN - span, 5 - len(pts))}
+    slopes = sorted((b[1] - a[1]) / (b[0] - a[0]) for i, a in enumerate(pts) for b in pts[i + 1:])
+    n = len(slopes)
+    pace = slopes[n // 2] if n % 2 else (slopes[n // 2 - 1] + slopes[n // 2]) / 2
+    out = {"stato": "stabile", "al_giorno": round(pace), "prima_stima": span < SPACE_SURE}
+    left = max(0, total - used)
+    if pace > 0 and left / pace <= 3650:  # oltre 10 anni non ha senso dirlo / beyond 10 years it means nothing
+        out.update(stato="cresce", giorni=round(left / pace))
+    return out
+
+
+def record_space(kind, name, used, total):
+    """Salva la misura di oggi e ritorna la previsione / stores today's measurement and returns the forecast."""
+    global _dirty
+    if not used or not total:
+        return None
+    today = now_rome().date().isoformat()
+    with LOCK:
+        sp = P["spazio"].get(kind)
+        if not sp or sp.get("nome") != name:  # altro pool o altro Storage Box: si riparte / different pool or box: start over
+            sp = P["spazio"][kind] = {"nome": name, "giorni": []}
+        days = sp["giorni"]
+        if days and days[-1][0] >= today:
+            days[-1] = [days[-1][0], used, total]
+        else:
+            days.append([today, used, total])
+            del days[:-SPACE_KEEP]
+        _dirty = True
+        days = list(days)
+    return space_forecast(days, used, total)
 
 
 # ------------------------------------------------------------- Uptime Kuma
@@ -619,6 +667,7 @@ def _collect_truenas():
         "allarmi": [tn_alert(a) for a in active],
         "app": apps,
         "api": api,
+        "previsione": record_space("nas", pool_name, alloc, size),
     }
     set_source("truenas", data)
 
@@ -1042,7 +1091,8 @@ def collect_hetzner():
     st = b.get("stats") or {}
     tot = (b.get("storage_box_type") or {}).get("size") or CFG.get("hetzner", {}).get("totale_gb", 1000) * 1e9
     set_source("hetzner", {"configurato": True, "nome": b.get("name"), "usato": st.get("size"),
-                           "dati": st.get("size_data"), "snapshot": st.get("size_snapshots"), "totale": tot})
+                           "dati": st.get("size_data"), "snapshot": st.get("size_snapshots"), "totale": tot,
+                           "previsione": record_space("hetzner", b.get("name"), st.get("size"), tot)})
 
 
 # ------------------------------------------------------------------ Pi-hole
@@ -1530,10 +1580,97 @@ def find_monitor(mons, name):
             or next((m for m in mons if n in nm(m["nome"])), None))
 
 
+# ------------------------------------------------- diagnosi in parole semplici / plain-words diagnosis
+DIAG = {"ora": None}  # la causa comune dei servizi giù, se c'è / the common cause of the services that are down, if any
+
+
+def _host(url):
+    try:
+        return (urllib.parse.urlparse(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _home_host(h):
+    """Indirizzo della rete di casa? I siti pubblici non dicono su quale macchina gira l'app.
+    Home network address? Public names don't tell which machine runs the app."""
+    return is_local(h) or ("." not in h and ":" not in h and h != "") or h.endswith((".local", ".lan", ".home", ".home.arpa", ".internal"))
+
+
+def host_alive(host, port=None):
+    """Risponde al ping, o almeno sulla porta (c'è chi blocca il ping) / answers ping, or at least on the port."""
+    if ping(host):
+        return True
+    if not port:
+        return False
+    try:
+        socket.create_connection((host, port), timeout=3).close()
+        return True
+    except ConnectionRefusedError:
+        return True  # ha risposto "no": è acceso / it said "no": it is on
+    except OSError:
+        return False
+
+
+def diagnose():
+    """Più servizi giù insieme: cerca la macchina che li ospita e controlla se è lei il problema.
+    Several services down together: find the machine that hosts them and check whether that is the problem."""
+    mons = ((SOURCES.get("kuma") or {}).get("data") or {}).get("monitor", [])
+    if not any(m.get("stato") == 0 for m in mons):
+        return None
+    tn_url = CFG.get("truenas", {}).get("url", "")
+    nas = _host(tn_url)
+    devs = {str(d.get("ip")).lower(): d for d in CFG.get("dispositivi", []) if d.get("ip")}
+    mine = {h for h, d in devs.items() if d.get("questo")} | {"localhost", "127.0.0.1", "::1"}
+    groups = {}  # macchina -> {nome monitor: monitor}
+    ports = {}
+    for g in CFG.get("app", []):
+        for a in g.get("app", []):
+            m = find_monitor(mons, a.get("monitor"))
+            h = nas if a.get("truenas") and nas else _host(a.get("url"))
+            if not m or h in mine or not (h == nas and nas or _home_host(h)):
+                continue
+            groups.setdefault(h, {})[m["nome"]] = m
+            if h not in ports:
+                try:
+                    u = urllib.parse.urlparse(tn_url if h == nas else a.get("url"))
+                    ports[h] = u.port or (443 if u.scheme == "https" else 80)
+                except ValueError:
+                    pass
+    down = {h: [m for m in ms.values() if m.get("stato") == 0] for h, ms in groups.items()}
+    down = {h: ms for h, ms in down.items() if ms}
+    label = lambda h: "NAS" if h == nas else (devs.get(h) or {}).get("nome") or h
+    res = lambda tipo, h, ms, **k: {"tipo": tipo, "nas": h == nas and bool(nas), "nome": label(h) if h else "",
+                                    "monitor": [m["nome"] for m in ms], **k}
+    dead = [h for h in down if not host_alive(h, ports.get(h))]
+    if len(dead) > 1:  # più macchine spente: se nient'altro risponde è la rete / if nothing else answers it is the network
+        others = [h for h in set(devs) | set(groups) if h not in dead and h not in mine]
+        if not any(host_alive(h, ports.get(h)) for h in others):
+            return res("rete", "", [m for h in dead for m in down[h]])
+    if dead:
+        h = max(dead, key=lambda x: len(down[x]))
+        return res("spento", h, down[h])
+    for h, ms in sorted(down.items(), key=lambda x: -len(x[1])):
+        if len(ms) < 2:
+            break
+        tn = SOURCES.get("truenas") or {}
+        up = (tn.get("data") or {}).get("acceso_da")
+        if h == nas and tn.get("ok") and up is not None and up < 900:
+            return res("riavvio", h, ms, da=time.time() - up)
+        times = [m["giu_da"] for m in ms if m.get("giu_da")]
+        together = len(times) == len(ms) and max(times) - min(times) <= 600
+        if together or len(ms) == len(groups[h]):
+            return res("app", h, ms)
+    return None
+
+
 def auto_restart_check():
     cfg = CFG.get("riavvio_automatico", {})
     if not cfg.get("attivo"):
         return
+    d = DIAG["ora"]
+    if d and (d["tipo"] == "rete" or d["tipo"] == "spento" and d["nas"]):
+        return  # NAS irraggiungibile: i tentativi andrebbero sprecati / NAS unreachable: attempts would be wasted
     wait = cfg_int("riavvio_automatico", "minuti", 5) * 60
     mons = ((SOURCES.get("kuma") or {}).get("data") or {}).get("monitor", [])
     for g in CFG.get("app", []):
@@ -1560,6 +1697,11 @@ def auto_restart_check():
 
 def collect_kuma_and_restart():
     collect_kuma()
+    try:
+        DIAG["ora"] = diagnose()
+    except Exception as e:  # la diagnosi è un aiuto: non deve fermare il resto / just a help: never stop the rest
+        DIAG["ora"] = None
+        log("[diagnosi]", short_err(e))
     auto_restart_check()
 
 
@@ -1654,6 +1796,7 @@ def build_payload():
         "app": CFG.get("app", []),
         "fonti": src,
         "eventi": eventi,
+        "diagnosi": DIAG["ora"],
         "layout": load_json(LAYOUT_FILE, []),
         "riavvio": {"attivo": bool(CFG.get("riavvio_automatico", {}).get("attivo")),
                     "minuti": cfg_int("riavvio_automatico", "minuti", 5)},
@@ -1745,7 +1888,7 @@ def config_view():
             for c in (SEC.get("calendari_ical") or [])]
     return {"impostazioni": CFG, "segreti": present, "calendari": cals,
             "primo_avvio": first_run(), "lingua": CFG.get("lingua"),
-            "versione": VERSION, "nuova_versione": UPDATE["latest"], "fuso_attivo": TZ_NAME}
+            "versione": VERSION, "nuova_versione": UPDATE["latest"], "password_env": bool(os.environ.get("HOMMET_PASSWORD")), "fuso_attivo": TZ_NAME}
 
 
 def _write_json(path, data, private=False):
@@ -1790,12 +1933,158 @@ def save_config(body):
     _write_json(SEC_FILE, _remap(sec, KEYS_IT_EN), private=True)
     _write_json(CFG_FILE, _remap(new_cfg, KEYS_IT_EN))
     log(L("impostazioni salvate dalla pagina: riavvio", "settings saved from the page: restarting"))
+    restart_hommet()
+
+
+def restart_hommet():
     save_state(force=True)
 
     def _restart():
         time.sleep(0.8)
         os.execv(sys.executable, [sys.executable, "-u"] + sys.argv)
     threading.Thread(target=_restart, daemon=True).start()
+
+
+def clean_layout(lay):
+    return [{"id": x["id"], "w": x.get("w") if x.get("w") in (1, 2, 4) else 1, "on": bool(x.get("on", True))}
+            for x in lay if isinstance(x, dict) and (str(x.get("id")) in WIDGET_IDS or CUSTOM_ID.fullmatch(str(x.get("id"))))]
+
+
+# ------------------------------------------------- backup e ripristino / backup and restore
+# Un solo file .json: impostazioni, disposizione e misure dello spazio in chiaro. Password, chiavi, link dei calendari
+# e chiave SSH ci sono solo se richiesti, e sempre cifrati con una password scelta apposta.
+# One .json file: settings, layout and space history in the clear. Passwords, keys, calendar links and the SSH key
+# are there only on request, and always encrypted with a password chosen for the file.
+BACKUP_FORMAT = 1
+
+
+def _seal_keys(password, salt):
+    k = hashlib.scrypt(password.encode(), salt=salt, n=2 ** 15, r=8, p=1, maxmem=64 * 1024 * 1024, dklen=64)
+    return k[:32], k[32:]
+
+
+def _xor_stream(key, data):
+    """HMAC-SHA256 a contatore: la libreria standard di Python non ha AES. La chiave è nuova a ogni file (sale casuale).
+    HMAC-SHA256 in counter mode: Python's standard library has no AES. The key is new for each file (random salt)."""
+    out = bytearray()
+    for i in range(0, len(data), 32):
+        pad = hmac.digest(key, (i // 32).to_bytes(8, "big"), "sha256")
+        out += bytes(a ^ b for a, b in zip(data[i:i + 32], pad))
+    return bytes(out)
+
+
+def seal(obj, password):
+    salt = os.urandom(16)
+    k_enc, k_mac = _seal_keys(password, salt)
+    ct = _xor_stream(k_enc, json.dumps(obj, ensure_ascii=False).encode())
+    tag = hmac.digest(k_mac, b"hommet-backup-1" + salt + ct, "sha256")
+    return {k: base64.b64encode(v).decode() for k, v in (("salt", salt), ("data", ct), ("check", tag))}
+
+
+def unseal(box, password):
+    try:
+        salt, ct, tag = (base64.b64decode(box[k], validate=True) for k in ("salt", "data", "check"))
+    except Exception:
+        raise ValueError(L("il file di backup è rovinato", "the backup file is damaged"))
+    k_enc, k_mac = _seal_keys(password, salt)
+    if not hmac.compare_digest(hmac.digest(k_mac, b"hommet-backup-1" + salt + ct, "sha256"), tag):
+        raise ValueError(L("password del backup sbagliata (o file rovinato)", "wrong backup password (or damaged file)"))
+    return json.loads(_xor_stream(k_enc, ct))
+
+
+def make_backup(body, ip):
+    keys = sorted(KEYS_IT_EN.get(k, k) for k in SEC if k == "calendari_ical" and SEC[k] or secret(k))
+    with LOCK:
+        space = json.loads(json.dumps(P["spazio"]))
+    out = {"hommet_backup": BACKUP_FORMAT, "version": VERSION, "date": now_rome().isoformat(timespec="seconds"),
+           "settings": _remap(CFG, KEYS_IT_EN), "layout": load_json(LAYOUT_FILE, []), "space": space, "keys": keys}
+    if not body.get("chiavi"):
+        return out
+    # Le chiavi escono da Hommet solo da qui: serve la password della pagina, non basta essere già entrati
+    # Keys only leave Hommet from here: the page password is needed, being signed in is not enough
+    pw = page_password()
+    if not pw:
+        raise ValueError(L("per includere le chiavi imposta prima una password della pagina", "to include the keys, set a page password first"))
+    if login_blocked(ip):
+        raise ValueError(L("troppi tentativi: riprova tra 10 minuti", "too many attempts: try again in 10 minutes"))
+    if not hmac.compare_digest(str(body.get("password_pagina") or "").encode(), pw.encode()):
+        login_failed(ip)
+        time.sleep(1.5)
+        raise ValueError(L("password della pagina sbagliata", "wrong page password"))
+    login_ok(ip)
+    file_pw = str(body.get("password_file") or "")
+    if len(file_pw) < 8:
+        raise ValueError(L("la password del backup deve avere almeno 8 caratteri", "the backup password must be at least 8 characters"))
+    private = {"secrets": _remap(SEC, KEYS_IT_EN)}
+    try:
+        with open(SSH_KEY, encoding="utf-8") as f, open(SSH_KEY + ".pub", encoding="utf-8") as g:
+            private["ssh_key"], private["ssh_key_pub"] = f.read(), g.read()
+    except FileNotFoundError:
+        pass
+    out["sealed"] = seal(private, file_pw)
+    return out
+
+
+def _check_settings(cfg):
+    """Un file sbagliato non deve impedire a Hommet di ripartire / a wrong file must not stop Hommet from starting."""
+    rows = lambda v: isinstance(v, list) and all(isinstance(x, dict) for x in v)
+    ok = isinstance(cfg, dict) and all(rows(cfg.get(k) or []) for k in ("app", "adguard", "pihole", "dispositivi", "rss", "custom")) \
+        and all(rows(g.get("app") or []) for g in cfg.get("app") or []) \
+        and all(rows(c.get("campi") or []) for c in cfg.get("custom") or []) \
+        and all(isinstance(cfg.get(k, {}), dict) for k in ("truenas", "uptime_kuma", "scrutiny", "paperless", "calendario", "hetzner",
+                                                           "proxmox", "home_assistant", "rete", "riavvio_automatico"))
+    if not ok:
+        raise ValueError(L("le impostazioni nel file non sono valide", "the settings in the file are not valid"))
+
+
+def _clean_space(sp):
+    out = {}
+    for kind in ("nas", "hetzner"):
+        try:
+            days = [[date.fromisoformat(d).isoformat(), int(u), int(t)] for d, u, t in sp[kind]["giorni"]]
+            out[kind] = {"nome": sp[kind]["nome"], "giorni": sorted(days)[-SPACE_KEEP:]}
+        except Exception:
+            pass
+    return {k: v for k, v in out.items() if v["giorni"]}
+
+
+def restore_backup(body):
+    """Rimette tutto dal file. Ritorna i nomi delle chiavi ancora da inserire a mano.
+    Puts everything back from the file. Returns the names of the keys still to be typed in."""
+    b = body.get("file")
+    if not isinstance(b, dict) or not isinstance(b.get("hommet_backup"), int) or "settings" not in b:
+        raise ValueError(L("questo non è un backup di Hommet", "this is not a Hommet backup"))
+    if b["hommet_backup"] > BACKUP_FORMAT:
+        raise ValueError(L("backup fatto con una versione più nuova: prima aggiorna Hommet", "backup made with a newer version: update Hommet first"))
+    cfg = _remap(b["settings"], KEYS_EN_IT)
+    _check_settings(cfg)
+    private = {}
+    if b.get("sealed") and not body.get("senza_chiavi"):
+        private = unseal(b["sealed"], str(body.get("password_file") or ""))
+    sec = {**SEC, **_remap(private.get("secrets") or {}, KEYS_EN_IT)}
+    # tutto controllato: da qui si scrive. Prima una copia di com'era / all checked: now we write. First, a copy of how it was
+    for path in (CFG_FILE, SEC_FILE):
+        if os.path.exists(path):
+            _write_json(path[:-5] + ".before-restore.json", load_json(path, {}), private=True)
+    if private.get("ssh_key") and private.get("ssh_key_pub"):
+        os.makedirs(SSH_DIR, exist_ok=True)
+        os.chmod(SSH_DIR, 0o700)
+        for path, text, mode in ((SSH_KEY, private["ssh_key"], 0o600), (SSH_KEY + ".pub", private["ssh_key_pub"], 0o644)):
+            with open(os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(path + ".tmp", path)
+    if isinstance(b.get("layout"), list):
+        _write_json(LAYOUT_FILE, clean_layout(b["layout"]))
+    space = _clean_space(b.get("space") or {})
+    with LOCK:
+        for kind, sp in space.items():  # se qui ci sono già più misure, restano queste / if there are more here, keep them
+            if len(sp["giorni"]) > len((P["spazio"].get(kind) or {}).get("giorni", [])):
+                P["spazio"][kind] = sp
+    _write_json(SEC_FILE, _remap(sec, KEYS_IT_EN), private=True)
+    _write_json(CFG_FILE, _remap(cfg, KEYS_IT_EN))
+    log(L("impostazioni ripristinate da un backup: riavvio", "settings restored from a backup: restarting"))
+    restart_hommet()
+    return [k for k in b.get("keys") or [] if isinstance(k, str) and not sec.get(KEYS_EN_IT.get(k, k))]
 
 
 def test_service(kind, c, sec):
@@ -2074,6 +2363,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/config":
                 save_config(body)
                 return self._json(200, {"ok": True})
+            if path == "/api/backup":
+                return self._json(200, make_backup(body, self.client_address[0]))
+            if path == "/api/ripristina":
+                _TL.lang = "en" if body.get("lingua") == "en" else "it" if body.get("lingua") == "it" else LANG
+                return self._json(200, {"ok": True, "mancano": restore_backup(body)})
             if path == "/api/prova":
                 _TL.lang = "en" if body.get("lingua") == "en" else "it" if body.get("lingua") == "it" else LANG
                 try:
@@ -2098,12 +2392,7 @@ class Handler(BaseHTTPRequestHandler):
                 lay = body.get("disposizione")
                 if not isinstance(lay, list):
                     raise ValueError("disposizione non valida")
-                clean = []
-                for x in lay:
-                    if isinstance(x, dict) and (x.get("id") in WIDGET_IDS or CUSTOM_ID.fullmatch(str(x.get("id")))):
-                        clean.append({"id": x["id"], "w": x.get("w") if x.get("w") in (1, 2, 4) else 1,
-                                      "on": bool(x.get("on", True))})
-                _write_json(LAYOUT_FILE, clean)
+                _write_json(LAYOUT_FILE, clean_layout(lay))
                 return self._json(200, {"ok": True})
             if path == "/api/tema":  # cambio tema al volo, senza riavvio / switch theme live, no restart
                 t = body.get("tema")

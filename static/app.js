@@ -129,8 +129,52 @@ function renderTop() {
     <div class="nasok">${right}</div><button class="edbtn" data-edit title="${T("Modifica la disposizione", "Edit layout")}">${EDIT_ICON}</button><button class="edbtn" data-theme-next title="${T("Cambia tema", "Switch theme")}">${THEME_ICON}</button><button class="edbtn" data-settings title="${T("Impostazioni", "Settings")}">${GEAR_ICON}</button></div>`;
 }
 
+// Più servizi giù per la stessa causa: la trova il server (diagnose in server.py), qui la diciamo a parole
+// Several services down for the same reason: the server finds it (diagnose in server.py), here we put it in words
+function diagnosis() {
+  const d = D.diagnosi;
+  if (!d || kumaBlind()) return null;
+  const set = new Set(d.monitor || []), mons = monitors().filter(m => m.stato === 0);
+  const names = downList().filter((x, i) => set.has(mons[i].nome) && !(d.nas && /^(truenas|nas)$/i.test(x.nome))).map(x => x.nome);
+  const others = downList().filter((x, i) => !set.has(mons[i].nome)).map(x => x.nome);
+  if (!mons.some(m => set.has(m.nome))) return null; // nel frattempo sono tornati / they came back meanwhile
+  const b = x => `<b>${esc(x)}</b>`, i = x => `<i>${x}</i>`;
+  const who = d.nas ? T("il NAS", "the NAS") : esc(d.nome), Who = d.nas ? T("Il NAS", "The NAS") : esc(d.nome);
+  const list = names.length > 4 ? T(`${names.length} servizi`, `${names.length} services`) : and(names.map(b));
+  const many = names.length > 1;
+  const rest = others.length ? T(` Non ${others.length > 1 ? "rispondono" : "risponde"} neanche ${and(others.map(b))}.`, ` ${and(others.map(b))} ${others.length > 1 ? "are" : "is"} down too.`) : "";
+  const out = { d, who };
+  if (d.tipo === "rete") {
+    out.msg = T(`Probabilmente è <b>la rete di casa</b>, non i singoli servizi: controlla router, switch e cavi. Non ${many ? "rispondono" : "risponde"} ${list}.`,
+      `It's probably <b>your home network</b>, not the single services: check router, switch and cables. ${list} ${many ? "are" : "is"} not responding.`);
+    out.title = T(`La rete di casa ${i("non va.")}`, `The home network ${i("is down.")}`);
+    out.word = T("La rete<br>non va.", "Network<br>is down.");
+    out.row = T("probabilmente è la rete di casa", "probably the home network");
+  } else if (d.tipo === "spento") {
+    out.msg = T(`Probabilmente è <b>${who}</b>: è spento o scollegato dalla rete.`, `It's probably <b>${who}</b>: it is off or disconnected from the network.`)
+      + (names.length ? T(` Per questo non ${many ? "rispondono" : "risponde"} ${list}.`, ` That's why ${list} ${many ? "are" : "is"} not responding.`) : "");
+    out.title = T(`${Who} ${i("non risponde.")}`, `${Who} ${i("is down.")}`);
+    out.word = T(`${Who}<br>non risponde.`, `${Who}<br>is down.`);
+    out.row = T(`probabilmente è ${who}`, `probably ${who}`);
+  } else if (d.tipo === "riavvio") {
+    out.msg = T(`<b>${Who}</b> si è riavviato da ${since(d.da)} e le app stanno ripartendo: ${list}. Di solito bastano pochi minuti.`,
+      `<b>${Who}</b> restarted ${since(d.da)} ago and its apps are starting again: ${list}. It usually takes a few minutes.`);
+    out.title = T(`${Who} ${i("sta ripartendo.")}`, `${Who} ${i("is restarting.")}`);
+    out.word = T(`${Who}<br>riparte.`, `${Who}<br>is restarting.`);
+    out.row = T(`${who} si è appena riavviato`, `${who} has just restarted`);
+  } else {
+    out.msg = T(`Probabilmente è <b>${who}</b>, non le singole app: ${list} non rispondono e stanno tutte lì. ${Who} però è acceso.`,
+      `It's probably <b>${who}</b>, not the single apps: ${list} are down and all run there. ${Who} itself is on.`);
+    out.title = T(`${Who} ${i("ha un problema.")}`, `${Who} ${i("has a problem.")}`);
+    out.word = d.nas ? T("Problema<br>sul NAS.", "Trouble on<br>the NAS.") : T(`Problema su<br>${esc(d.nome)}.`, `Trouble on<br>${esc(d.nome)}.`);
+    out.row = T(`probabilmente è ${who}`, `probably ${who}`);
+  }
+  out.msg += rest;
+  return out;
+}
+
 function heroParts() {
-  const down = downList();
+  const down = downList(), dg = diagnosis();
   const tn = src("truenas").data;
   const bak = ((src("backup").data || {}).attivita || []).filter(a => a.attiva);
   const bakKo = bak.filter(a => a.stato === "FAILED" || a.stato === "ABORTED");
@@ -139,6 +183,8 @@ function heroParts() {
   const b = x => `<b>${esc(x)}</b>`;
   if (kumaBlind()) {
     msg = T("Uptime Kuma non risponde: non so come stanno i servizi.", "Uptime Kuma is not responding: I can't tell how the services are.");
+  } else if (dg) {
+    msg = dg.msg;
   } else if (down.length === 1) {
     const d0 = down[0], rv = D.riavvio || {}, last = (D.riavvii || {})[d0.truenas] || 0;
     msg = T(`La casa sta bene. Solo ${b(d0.nome)} non risponde${d0.giu_da ? ` da ${since(d0.giu_da)}` : ""}.`,
@@ -161,7 +207,10 @@ function heroParts() {
   // avvisi lievi (es. aggiornamento disponibile): solo nel riquadro del NAS, non qui
   // mild notices (e.g. update available): only in the NAS widget, not here
   if (extra.length) msg += " " + extra.join(" ");
-  if (down.length) {
+  if (dg) {
+    const go = dg.d.nas && dg.d.tipo !== "spento" && D.link_truenas ? `<a class="btn light" href="${esc(D.link_truenas)}">${T("Apri TrueNAS", "Open TrueNAS")}</a>` : "";
+    cta = `<div class="cta">${go}${D.link_uptime ? `<a class="btn ghost" href="${esc(D.link_uptime)}">${T("Vedi Uptime Kuma", "Open Uptime Kuma")}</a>` : ""}</div>`;
+  } else if (down.length) {
     const d = down[0];
     const rl = T(`↻ Riavvia ${esc(d.nome)}`, `↻ Restart ${esc(d.nome)}`);
     cta = d.truenas
@@ -170,7 +219,7 @@ function heroParts() {
   } else if (gravi.length && D.link_truenas) {
     cta = `<div class="cta"><a class="btn ghost" href="${esc(D.link_truenas)}">${T("Apri TrueNAS", "Open TrueNAS")}</a></div>`;
   }
-  return { msg, cta, down, bakKo, gravi };
+  return { msg, cta, down, bakKo, gravi, dg };
 }
 
 function renderHero() {
@@ -195,6 +244,7 @@ function applyTheme(t) {
 function journalHeadline(p) {
   const h = new Date().getHours();
   const i = x => `<i>${x}</i>`;
+  if (p.dg) return p.dg.title;
   if (p.down.length === 1) return T(`${esc(p.down[0].nome)} ${i("non risponde.")}`, `${esc(p.down[0].nome)} ${i("is down.")}`);
   if (p.down.length > 1) return T(`${p.down.length} servizi ${i("non rispondono.")}`, `${p.down.length} services ${i("are down.")}`);
   if (kumaBlind()) return T(`Uptime Kuma ${i("non risponde.")}`, `Uptime Kuma ${i("is down.")}`);
@@ -261,6 +311,7 @@ function renderBreathHead() {
   const mons = monitors(), on = mons.filter(m => m.stato === 1 || m.stato === 3).length;
   const state = p.down.length || p.bakKo.length ? "ko" : p.gravi.length || kumaBlind() || blockers().some(x => !x.ok) ? "warn" : "ok";
   const word = state === "ok" ? T("La casa<br>respira.", "Home is<br>breathing.")
+    : p.dg ? p.dg.word
     : p.down.length === 1 ? T(`${esc(p.down[0].nome)}<br>non risponde.`, `${esc(p.down[0].nome)}<br>is down.`)
     : state === "ko" ? T("Qualcosa<br>non va.", "Something's<br>wrong.") : T("Quasi tutto<br>bene.", "Almost<br>all good.");
   const sub = [mons.length && !kumaBlind() ? T(`${on} servizi su ${mons.length}`, `${on} of ${mons.length} services`) : "", p.bakKo.length ? T("backup non riuscito", "backup failed") : ""].filter(Boolean).join(" · ");
@@ -275,7 +326,7 @@ function renderBreathHead() {
 
 function renderRings() {
   // riepilogo in parole / plain-words summary
-  const mons = monitors(), down = downList();
+  const mons = monitors(), down = downList(), dg = diagnosis();
   const on = mons.filter(m => m.stato === 1 || m.stato === 3).length;
   const bak = ((src("backup").data || {}).attivita || []).filter(a => a.attiva);
   const adg = blockers();
@@ -286,6 +337,7 @@ function renderRings() {
     if (kumaBlind()) rows.push(["warn", S, T("Uptime Kuma non risponde", "Uptime Kuma is not responding"), ""]);
     else if (!mons.length) rows.push(["?", S, NA, ""]);
     else if (!down.length) rows.push(["ok", S, T(`${on} su ${mons.length} rispondono`, `${on} of ${mons.length} responding`), ""]);
+    else if (dg) rows.push(["ko", S, `${T(`${down.length} giù`, `${down.length} down`)} · ${dg.row}`, ""]);
     else if (down.length === 1) rows.push(["ko", S, T(`${esc(down[0].nome)} non risponde${down[0].giu_da ? " da " + since(down[0].giu_da) : ""}`, `${esc(down[0].nome)} down${down[0].giu_da ? " for " + since(down[0].giu_da) : ""}`), ""]);
     else rows.push(["ko", S, T(`${and(down.slice(0, 2).map(d => esc(d.nome)))}${down.length > 2 ? ` e altri ${down.length - 2}` : ""} non rispondono`, `${and(down.slice(0, 2).map(d => esc(d.nome)))}${down.length > 2 ? ` and ${down.length - 2} more` : ""} down`), ""]);
   }
@@ -385,6 +437,18 @@ function renderServices() {
   return card("w-svc", title, right, rows + (s.err ? errBox(s, "Uptime Kuma") : ""), "svc");
 }
 
+// previsione sullo spazio, calcolata dal server / space forecast, computed by the server
+function forecast(f) {
+  if (!f) return "";
+  if (f.stato === "misuro") return `<div class="fc">${T(`Previsione tra ${plural(f.mancano, "1 giorno", "# giorni")}: sto misurando lo spazio`, `Forecast in ${plural(f.mancano, "1 day", "# days")}: measuring the space`)}</div>`;
+  if (f.stato !== "cresce") return `<div class="fc">${T("Al ritmo attuale non si riempie", "Not filling up at the current pace")}</div>`;
+  const g = f.giorni, m = Math.round(g / 30.4), y = Math.round(g / 365);
+  const t = g < 1 ? T("meno di un giorno", "less than a day") : g < 21 ? plural(g, T("1 giorno", "1 day"), T("# giorni", "# days")) : g < 60 ? T(`${Math.round(g / 7)} settimane`, `${Math.round(g / 7)} weeks`)
+    : m < 24 ? T(`${m} mesi`, `${m} months`) : T(`${y} anni`, `${y} years`);
+  const c = f.prima_stima ? "" : g < 30 ? "hk" : g < 90 ? "hw" : "";
+  return `<div class="fc" title="${T(`Cresce di circa ${gbs(f.al_giorno * 30)} al mese`, `Growing by about ${gbs(f.al_giorno * 30)} a month`)}">${T("Al ritmo attuale si riempie tra", "At the current pace it fills up in")} <b class="${c}">${t}</b>${f.prima_stima ? ` <span>(${T("prima stima", "early estimate")})</span>` : ""}</div>`;
+}
+
 function renderNas() {
   const s = src("truenas"), t = s.data, sc = src("scrutiny").data;
   if (!t) return card("w-nas", "NAS", "", errBox(s, "TrueNAS"), "nas");
@@ -403,7 +467,7 @@ function renderNas() {
   return card("w-nas", esc(t.nome), right,
     `<div class="big serif">${used != null ? dec(used, 1) : "–"} <small>${T("TiB usati", "TiB used")}</small></div>
      <div class="t2">${T("su", "of")} ${tot != null ? dec(tot, 1) : "–"} TiB${t.stato_pool ? " · " + esc(t.stato_pool) : ""}</div>
-     <div class="cap"><i style="width:${p.toFixed(1)}%"></i></div>${chips}${alarm}
+     <div class="cap"><i style="width:${p.toFixed(1)}%"></i></div>${forecast(t.previsione)}${chips}${alarm}
      <div class="kv"><div><span>${T("Carico", "Load")}</span><b>${t.carico != null ? dec(t.carico, 2) : "–"}</b></div>
      <div><span>${T("Dischi", "Disks")}</span><b>${sc && sc.temp_max ? sc.temp_max + "°" : "–"}</b></div>
      <div><span>${T("Acceso da", "Uptime")}</span><b>${uptime(t.acceso_da)}</b></div></div>
@@ -473,7 +537,7 @@ function renderBackup() {
   let space = "";
   if (hz && hz.configurato && hz.usato != null && hz.totale) {
     const pc = Math.min(100, Math.round(100 * hz.usato / hz.totale)), c = pc >= 90 ? "hk" : pc >= 75 ? "hw" : "";
-    space = `<div class="hz" title="${T("Dati", "Data")} ${gbs(hz.dati)} · snapshot ${gbs(hz.snapshot)}"><div class="t2"><span>${T("Spazio Hetzner", "Hetzner space")}</span><b class="${c}">${gbs(hz.usato)} ${T("di", "of")} ${gbs(hz.totale, true)}</b></div><div class="hzb"><i class="${c}" style="width:${Math.max(pc, 1)}%"></i></div></div>`;
+    space = `<div class="hz" title="${T("Dati", "Data")} ${gbs(hz.dati)} · snapshot ${gbs(hz.snapshot)}"><div class="t2"><span>${T("Spazio Hetzner", "Hetzner space")}</span><b class="${c}">${gbs(hz.usato)} ${T("di", "of")} ${gbs(hz.totale, true)}</b></div><div class="hzb"><i class="${c}" style="width:${Math.max(pc, 1)}%"></i></div>${forecast(hz.previsione)}</div>`;
   }
   return card("w-bak", "Backup", chip, `${head}${space}<div class="bl">${rows}</div>${hist ? `<div class="bhs"><div class="t2">${T("Ultime 14 esecuzioni", "Last 14 runs")}</div>${hist}</div>` : ""}${next ? `<div class="t2" style="margin-top:16px">${T("Prossimi", "Next")}: ${next}</div>` : ""}${s.err ? errBox(s, "Backup") : ""}`, "bak");
 }

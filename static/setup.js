@@ -117,7 +117,8 @@
     return `<div class="s1"><div><div class="eyebrow">${W.first ? Tx("Benvenuto · prima configurazione", "Welcome · first setup") : Tx("Impostazioni · generale", "Settings · general")}</div>
       <h1>${W.first ? Tx("La tua casa,<br><em>in una pagina.</em>", "Your home,<br><em>on one page.</em>") : Tx("Le tue<br><em>impostazioni.</em>", "Your<br><em>settings.</em>")}</h1>
       <p class="lede">${!W.first ? Tx("È già tutto configurato: cambia solo quello che ti serve e premi Salva. Per uscire senza cambiare niente premi ✕.", "Everything is already set up: change only what you need and press Save. To leave without changes press ✕.") : Tx("Ci vogliono due minuti. Dimmi come ti chiami, scegli una password e poi colleghiamo i servizi che usi. Quelli che non hai, semplicemente non compaiono.", "It takes two minutes. Tell me your name, pick a password, then connect the services you use. The ones you don't have simply won't show up.")}</p>
-      <div class="pv"><span class="t2">${Tx("Anteprima del saluto", "Greeting preview")}</span><b>${typeof greeting === "function" ? greeting(new Date().getHours()) : "Hi"}${W.cfg.persona ? `, <em>${e(W.cfg.persona)}.</em>` : "."}</b></div></div>
+      <div class="pv"><span class="t2">${Tx("Anteprima del saluto", "Greeting preview")}</span><b>${typeof greeting === "function" ? greeting(new Date().getHours()) : "Hi"}${W.cfg.persona ? `, <em>${e(W.cfg.persona)}.</em>` : "."}</b></div>
+      ${backupCard()}</div>
       <div class="card sform">
         ${field(Tx("Come ti chiami?", "What's your name?"), "persona", W.cfg.persona, { wide: 1 })}
         ${field(Tx("Come si chiama la tua casa?", "What's your home called?"), "nome", W.cfg.nome, { wide: 1, ph: Tx("Casa Rossi", "Smith Home") })}
@@ -132,6 +133,87 @@
         ${W.version ? `<div class="hint">Hommet ${e(W.version)}${W.newVersion ? ` · <b>${Tx(`È disponibile la versione ${e(W.newVersion)}`, `Version ${e(W.newVersion)} is available`)}</b> · <a href="${Tx("https://github.com/Leomet9uno/Hommet/blob/main/README.it.md#aggiornare", "https://github.com/Leomet9uno/Hommet#updating")}" target="_blank" rel="noopener">${Tx("come aggiornare", "how to update")}</a>` : ""}</div>` : ""}
       </div></div>`;
   }
+  // ---------------------------------------------------------------- backup e ripristino / backup and restore
+  const KEY_NAMES = { page_password: () => Tx("password della pagina", "page password"), truenas_api_key: () => Tx("chiave di TrueNAS", "TrueNAS key"), paperless_token: () => "Paperless", hetzner_token: () => "Hetzner",
+    telegram_token: () => "Telegram", telegram_chat_id: () => "Telegram (chat id)", proxmox_token: () => "Proxmox", home_assistant_token: () => "Home Assistant", ical_calendars: () => Tx("link dei calendari", "calendar links") };
+  const keyName = k => KEY_NAMES[k] ? KEY_NAMES[k]() : k.replace(/^adguard_/, "AdGuard ").replace(/^pihole_/, "Pi-hole ").replace(/^custom_/, "widget ").replace(/_username$/, Tx(" (utente)", " (username)")).replace(/_(password|token)$/, "");
+  const pwField = (id, label) => `<label class="sf"><span>${label}</span><input id="${id}" type="password" autocomplete="off"></label>`;
+  function backupCard() {
+    const b = W.bk, msg = `<div class="hint${b.ko ? " ko" : b.msg ? " ok" : ""}" id="bkmsg">${e(b.msg || "")}</div>`;
+    if (b.file) {
+      const sealed = !!b.file.sealed, when = String(b.file.date || "").slice(0, 16).replace("T", " ");
+      return `<div class="card sform bkc"><div class="eyebrow">${Tx("Ripristina", "Restore")}</div>
+        <div class="hint">${Tx(`Backup del <b>${e(when)}</b> (Hommet ${e(b.file.version)}).`, `Backup from <b>${e(when)}</b> (Hommet ${e(b.file.version)}).`)} ${W.first ? "" : Tx("Sostituisce le impostazioni di adesso.", "It replaces the current settings.")} ${sealed ? "" : Tx("Non contiene password e chiavi.", "It has no passwords or keys in it.")}</div>
+        ${sealed && !b.nokeys ? pwField("bkpw", Tx("Password scelta quando hai fatto il backup", "Password you chose when making the backup")) : ""}
+        ${sealed ? `<label class="sf chk"><input type="checkbox" data-bknokeys ${b.nokeys ? "checked" : ""}><span>${Tx("Non la ricordo: ripristina senza password e chiavi", "I don't remember it: restore without passwords and keys")}</span></label>` : ""}
+        ${msg}<div class="bkb"><button class="btn ghost" data-bkcancel>${Tx("Annulla", "Cancel")}</button><button class="btn light" data-bkrestore>${Tx("Ripristina", "Restore")}</button></div></div>`;
+    }
+    const pick = `<label class="btn ghost bkpick">${Tx("Ripristina da file", "Restore from file")}<input type="file" accept=".json,application/json" data-bkfile></label>`;
+    if (W.first) return `<div class="card sform bkc"><div class="eyebrow">${Tx("Hai già un backup?", "Already have a backup?")}</div><div class="hint">${Tx("Carica il file salvato da Hommet e ritrovi tutto com'era.", "Load the file saved by Hommet and find everything as it was.")}</div>${msg}<div class="bkb">${pick}</div></div>`;
+    return `<div class="card sform bkc"><div class="eyebrow">Backup</div>
+      <div class="hint">${Tx("Un file con impostazioni, disposizione e misure dello spazio. Tienilo fuori da questo server: se si rompe la microSD, riparti da lì.", "One file with settings, layout and space measurements. Keep it away from this server: if the SD card dies, you start again from there.")}</div>
+      <label class="sf chk"><input type="checkbox" data-bkkeys ${b.keys ? "checked" : ""} ${W.present.password_pagina || W.envPw ? "" : "disabled"}><span>${Tx("Includi anche password e chiavi (cifrate)", "Also include passwords and keys (encrypted)")}</span></label>
+      ${W.present.password_pagina || W.envPw ? "" : `<div class="hint">${Tx("Per includerle serve prima una password della pagina.", "To include them, set a page password first.")}</div>`}
+      ${b.keys ? `${pwField("bkpage", Tx("Password della pagina, per conferma", "Page password, to confirm"))}<div class="two">${pwField("bkpw", Tx("Password per il file (min. 8)", "Password for the file (min. 8)"))}${pwField("bkpw2", Tx("Ripeti", "Repeat"))}</div>
+      <div class="hint">${Tx("Segnati la password del file: senza, le chiavi non si recuperano.", "Write the file password down: without it the keys can't be recovered.")}</div>` : ""}
+      ${msg}<div class="bkb">${pick}<button class="btn light" data-bksave>${Tx("Scarica backup", "Download backup")}</button></div></div>`;
+  }
+  // ridisegna solo il riquadro: quello che stai scrivendo negli altri campi resta / redraw only the card: what you are typing elsewhere stays
+  function drawBackup(msg, ko) { W.bk.msg = msg || ""; W.bk.ko = !!ko; const c = document.querySelector(".bkc"); if (c) c.outerHTML = backupCard(); }
+  function backupMsg(msg, ko) { const m = document.getElementById("bkmsg"); if (m) { m.textContent = msg; m.className = "hint" + (ko ? " ko" : msg ? " ok" : ""); } }
+  const val = id => (document.getElementById(id) || {}).value || "";
+  async function downloadBackup(btn) {
+    const keys = W.bk.keys;
+    if (keys && val("bkpw").length < 8) return backupMsg(Tx("La password del file deve avere almeno 8 caratteri.", "The file password must be at least 8 characters."), true);
+    if (keys && val("bkpw") !== val("bkpw2")) return backupMsg(Tx("Le due password del file non sono uguali.", "The two file passwords don't match."), true);
+    btn.disabled = true;
+    try {
+      const r = await post("/api/backup", keys ? { chiavi: true, password_pagina: val("bkpage"), password_file: val("bkpw") } : {});
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.errore || Tx("errore", "error"));
+      const a = document.createElement("a"), u = URL.createObjectURL(new Blob([JSON.stringify(j, null, 2)], { type: "application/json" }));
+      a.href = u; a.download = `hommet-backup-${String(j.date).slice(0, 10)}.json`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000);
+      W.bk.keys = false;
+      drawBackup(keys ? Tx("Backup scaricato, con le chiavi cifrate.", "Backup downloaded, with the keys encrypted.") : Tx("Backup scaricato (senza password e chiavi).", "Backup downloaded (without passwords and keys)."));
+    } catch (err) { btn.disabled = false; backupMsg(err.message, true); }
+  }
+  async function pickBackup(input) {
+    const f = input.files[0];
+    if (!f) return;
+    let j = null;
+    try { if (f.size < 900000) j = JSON.parse(await f.text()); } catch (err) {}
+    if (!j || !j.hommet_backup || !j.settings) return drawBackup(Tx("Questo file non è un backup di Hommet.", "This file is not a Hommet backup."), true);
+    W.bk = { file: j }; drawBackup();
+  }
+  async function restore(btn) {
+    btn.disabled = true;
+    backupMsg(Tx("Ripristino…", "Restoring…"));
+    try {
+      const r = await post("/api/ripristina", { file: W.bk.file, password_file: val("bkpw"), senza_chiavi: !!W.bk.nokeys, lingua: LANG });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.errore || Tx("errore", "error"));
+      const miss = (j.mancano || []).map(keyName);
+      document.querySelector(".sfoot").innerHTML = "";
+      document.querySelector(".sbodyw").innerHTML = `<div class="sdone"><div class="sv-v"><i>✓</i>${Tx("Ripristinato. Hommet si sta riavviando…", "Restored. Hommet is restarting…")}</div>${miss.length ? `<p class="lede">${Tx("Da reinserire in ⚙", "To type in again in ⚙")}: <b>${miss.map(e).join(", ")}</b>.</p><button class="btn light" data-reload>${Tx("Apri Hommet", "Open Hommet")}</button>` : ""}</div>`;
+      if (!miss.length) await waitRestart();
+    } catch (err) { btn.disabled = false; backupMsg(err.message, true); }
+  }
+  async function waitRestart() {
+    for (let k = 0; k < 30; k++) {
+      await new Promise(r2 => setTimeout(r2, 1000));
+      try { const t = await fetch("/api/dati", { cache: "no-store" }); if (t.status === 200 || t.status === 401) break; } catch (err) {}
+    }
+    location.reload();
+  }
+  document.addEventListener("change", ev => {
+    if (!window.SETUP_OPEN) return;
+    const t = ev.target;
+    if (t.hasAttribute("data-bkfile")) pickBackup(t);
+    else if (t.hasAttribute("data-bkkeys")) { W.bk.keys = t.checked; drawBackup(); }
+    else if (t.hasAttribute("data-bknokeys")) { W.bk.nokeys = t.checked; drawBackup(); }
+  });
+
   function browserTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome"; } catch (err) { return "Europe/Rome"; } }
   function tzList() { try { return Intl.supportedValuesOf("timeZone"); } catch (err) { return []; } }
   function validTz(z) { try { Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch (err) { return false; } }
@@ -299,11 +381,7 @@
       const r = await post("/api/config", body);
       if (!r.ok) throw new Error((await r.json()).errore || "errore");
       document.querySelector(".sbodyw").innerHTML = `<div class="sdone"><div class="sv-v"><i>✓</i>${Tx("Salvato. Hommet si sta riavviando…", "Saved. Hommet is restarting…")}</div></div>`;
-      for (let k = 0; k < 30; k++) {
-        await new Promise(r2 => setTimeout(r2, 1000));
-        try { const t = await fetch("/api/dati", { cache: "no-store" }); if (t.status === 200 || t.status === 401) { location.reload(); return; } } catch (err) {}
-      }
-      location.reload();
+      await waitRestart();
     } catch (err) { btn.disabled = false; btn.textContent = Tx("Riprova", "Try again"); const s = document.getElementById("serr"); if (s) s.textContent = err.message; else alertErr(err.message); }
   }
 
@@ -321,6 +399,10 @@
       b.textContent = ok ? Tx("Copiata ✓", "Copied ✓") : Tx("Selezionata: premi Ctrl+C", "Selected: press Ctrl+C");
       return;
     }
+    if (b.hasAttribute("data-bksave")) return downloadBackup(b);
+    if (b.hasAttribute("data-bkrestore")) return restore(b);
+    if (b.hasAttribute("data-bkcancel")) { W.bk = {}; drawBackup(); return; }
+    if (b.hasAttribute("data-reload")) { b.disabled = true; return waitRestart(); }
     if (b.dataset.tog) { toggle(b.dataset.tog); draw(); return; }
     if (b.dataset.test) { runTest(b.dataset.test, +(b.dataset.i || 0)); return; }
     if (b.dataset.add) {
@@ -349,7 +431,7 @@
     if (b.hasAttribute("data-close")) { window.SETUP_OPEN = false; W = null; if (typeof render === "function" && D) render(); return; }
     if (b.hasAttribute("data-save")) { const err = validate(); if (err) return alertErr(err); save(); }
   });
-  function alertErr(msg) { const h = document.querySelector(".sform .hint, .sfoot .t2"); if (h) { h.textContent = msg; h.classList.add("ko"); } }
+  function alertErr(msg) { const h = document.querySelector(".sform:not(.bkc) .hint, .sfoot .t2"); if (h) { h.textContent = msg; h.classList.add("ko"); } }
 
   window.openSetup = async function (first) {
     window.SETUP_OPEN = true;
@@ -361,7 +443,7 @@
       const j = await r.json();
       const cfg = clone(j.impostazioni);
       if (!cfg.fuso_orario) cfg.fuso_orario = j.primo_avvio ? browserTz() : (j.fuso_attivo || browserTz());
-      W = { first: first || j.primo_avvio, step: 0, cfg, sec: {}, present: j.segreti || {}, res: {}, version: j.versione, newVersion: j.nuova_versione,
+      W = { first: first || j.primo_avvio, step: 0, cfg, sec: {}, present: j.segreti || {}, envPw: !!j.password_env, bk: {}, res: {}, version: j.versione, newVersion: j.nuova_versione,
         cals: (j.calendari || []).map((k, i) => ({ ...k, url: "", oi: i })),
         on: { calendario: (j.calendari || []).length > 0, hetzner: !!(j.segreti || {}).hetzner_token } };
       if (!cfg.app) cfg.app = [];
