@@ -10,14 +10,15 @@ Available in **English** and **Italian**. Everything is set up **from the browse
 
 ## Why Hommet
 
-- **Plain words, not cryptic charts**: "Everything works" or "1 thing to check", with the reason.
+- **Plain words, not cryptic charts**: "All is well" or "Immich is down", with the reason.
 - **Fits on one screen** on a desktop monitor (no scrolling), with a dedicated phone layout.
 - **Tiny**: a single Python file with **no dependencies**, ~30 MB of RAM. Runs happily on a Raspberry Pi 3.
 - **Only shows what you use**: widgets for services you haven't configured simply don't appear.
 - **Edit mode**: drag, resize and hide widgets right on the page.
-- **Restart stuck apps**: one click (or automatically) restarts a TrueNAS app that stopped responding.
+- **Restart stuck apps**: press and hold a button (or let Hommet do it automatically) to restart a TrueNAS app that stopped responding.
 - **Setup in the browser**: a 4-step wizard with a **Test** button for every service; change anything later from the ⚙ gear.
 - **Optional page password.**
+- **Faults come first**: in the Classic theme a widget with a problem lights up and moves to the top. Tap a widget to open it with all the details.
 - **Names the cause, not just the symptoms**: when several apps go down together, it checks the machine they run on and says "it's probably the NAS".
 - **Space forecast**: "at the current pace it fills up in 14 months", for the NAS and Hetzner (after 7 days of measurements).
 

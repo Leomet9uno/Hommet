@@ -179,7 +179,7 @@ function heroParts() {
   const bak = ((src("backup").data || {}).attivita || []).filter(a => a.attiva);
   const bakKo = bak.filter(a => a.stato === "FAILED" || a.stato === "ABORTED");
   const adg = blockers().filter(i => !i.ok);
-  let msg, cta = "";
+  let msg, cta = "", tail = ""; // tail: cosa fa Hommet per il servizio giù / what Hommet does about the service that is down
   const b = x => `<b>${esc(x)}</b>`;
   if (kumaBlind()) {
     msg = T("Uptime Kuma non risponde: non so come stanno i servizi.", "Uptime Kuma is not responding: I can't tell how the services are.");
@@ -189,8 +189,9 @@ function heroParts() {
     const d0 = down[0], rv = D.riavvio || {}, last = (D.riavvii || {})[d0.truenas] || 0;
     msg = T(`La casa sta bene. Solo ${b(d0.nome)} non risponde${d0.giu_da ? ` da ${since(d0.giu_da)}` : ""}.`,
       `All good at home. Only ${b(d0.nome)} is not responding${d0.giu_da ? ` for ${since(d0.giu_da)}` : ""}.`);
-    if (d0.truenas && d0.giu_da && last >= d0.giu_da) msg += T(` L'ho riavviato alle ${hhmm(new Date(last * 1000))}, ma non risponde ancora.`, ` I restarted it at ${hhmm(new Date(last * 1000))}, but it's still not responding.`);
-    else if (d0.truenas && rv.attivo && d0.giu_da) { const at = `<span class="mono">${hhmm(new Date((d0.giu_da + rv.minuti * 60) * 1000))}</span>`; msg += T(` Se non riparte da solo, lo riavvio io alle ${at}.`, ` If it doesn't recover, I'll restart it at ${at}.`); }
+    if (d0.truenas && d0.giu_da && last >= d0.giu_da) tail = T(` L'ho riavviato alle ${hhmm(new Date(last * 1000))}, ma non risponde ancora.`, ` I restarted it at ${hhmm(new Date(last * 1000))}, but it's still not responding.`);
+    else if (d0.truenas && rv.attivo && d0.giu_da) { const at = `<span class="mono">${hhmm(new Date((d0.giu_da + rv.minuti * 60) * 1000))}</span>`; tail = T(` Se non riparte da solo, lo riavvio io alle ${at}.`, ` If it doesn't recover, I'll restart it at ${at}.`); }
+    msg += tail;
   } else if (down.length > 1) {
     msg = T(`${and(down.map(d => b(d.nome)))} non rispondono.`, `${and(down.map(d => b(d.nome)))} are not responding.`);
   } else {
@@ -219,24 +220,16 @@ function heroParts() {
   } else if (gravi.length && D.link_truenas) {
     cta = `<div class="cta"><a class="btn ghost" href="${esc(D.link_truenas)}">${T("Apri TrueNAS", "Open TrueNAS")}</a></div>`;
   }
-  return { msg, cta, down, bakKo, gravi, dg };
+  return { msg, cta, down, bakKo, gravi, dg, tail };
 }
 
-function renderHero() {
-  const now = new Date();
-  const who = D.persona || "";
-  const { msg, cta } = heroParts();
-  return `<div class="hero"><div class="eyebrow mono" id="clock">${longDate(now)}</div>
-    <h1>${who ? `${greeting(now.getHours())},<br><em>${esc(who)}.</em>` : `<em>${greeting(now.getHours())}.</em>`}</h1>
-    <p class="lede">${msg}</p>${cta}</div>`;
-}
 // ------------------------------------------------------------ tema Giornale / Journal theme
 // la prima pagina di un quotidiano: un titolo che riassume la casa, poi le "colonne"
 // a newspaper front page: one headline that sums up the home, then the "columns"
 const THEMES = ["classic", "journal", "breath", "control"];
 const theme = () => (D && THEMES.includes(D.tema) && !(D.tema === "control" && salaFailed) ? D.tema : "classic");
 function applyTheme(t) {
-  THEMES.forEach(x => document.documentElement.classList.toggle("t-" + x, x === t && x !== "classic"));
+  THEMES.forEach(x => document.documentElement.classList.toggle("t-" + x, x === t));
   try { localStorage.setItem("hommet_tema", t); } catch (e) {}
   const m = document.querySelector('meta[name="theme-color"]');
   if (m) m.content = t === "journal" ? "#F4EFE6" : t === "breath" ? "#0B1412" : t === "control" ? "#050807" : "#11100E";
@@ -316,7 +309,7 @@ function breathChips() {
 // the page is rebuilt (e.g. every minute for the clock): the breathing resumes at the same point, no jump
 function syncPhase() {
   const now = performance.now();
-  document.querySelectorAll(".rr, .rchip, .jtrack, .dot").forEach(el => {
+  document.querySelectorAll(".rr, .rchip, .jtrack, .dot, .star").forEach(el => {
     const cs = getComputedStyle(el), durs = cs.animationDuration.split(","), base = (el.dataset.d ??= cs.animationDelay);
     const bases = base.split(",");
     el.style.animationDelay = durs.map((d, i) => { const ms = parseFloat(d) * 1000, b = parseFloat(bases[i] || bases[0]) * 1000; return ms ? `${-((now - b) % ms)}ms` : bases[i] || "0s"; }).join(",");
@@ -571,8 +564,10 @@ const EVENTS = {
 };
 function eventText(e) { return e.k && EVENTS[e.k] ? EVENTS[e.k](cleanMon(e.n)) : e.testo || ""; }
 
+let FULL = false; // riquadro aperto a tutto schermo: elenchi completi / widget opened full screen: complete lists
+const cut = n => (FULL ? 99 : n);
 function renderActivity() {
-  const ev = (D.eventi || []).slice(0, 12);
+  const ev = (D.eventi || []).slice(0, cut(12));
   const col = { errore: "#F07A62", ok: "#4FB083", info: "#2F4BDB" };
   const body = ev.length ? '<div class="fit">' + ev.map(e => `<div class="ac"><i style="background:${col[e.tipo] || col.info}"></i><div><div class="t1">${esc(eventText(e))}</div><div class="t2">${when(e.t)}</div></div></div>`).join("") + "</div>"
     : `<div class="empty">${T("Ancora niente da segnalare.", "Nothing to report yet.")}</div>`;
@@ -587,7 +582,7 @@ function renderCalendar() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const big = matchMedia("(min-width:1280px) and (min-height:760px)").matches;
   const allDay = T("tutto il giorno", "all day");
-  const evs = d.eventi.slice(0, small ? 4 : big ? 12 : 3).map(e => {
+  const evs = d.eventi.slice(0, cut(small ? 4 : big ? 12 : 3)).map(e => {
     const dt = new Date(e.inizio);
     const day = new Date(dt); day.setHours(0, 0, 0, 0);
     const diff = Math.round((day - today) / 864e5);
@@ -613,7 +608,7 @@ function renderDocs() {
   const small = matchMedia("(max-width:899px)").matches;
   const icon = ICON_CDN + "paperless-ngx.png";
   const big = matchMedia("(min-width:1280px) and (min-height:760px)").matches;
-  const rows = d.documenti.slice(0, small ? 4 : big ? 10 : 3).map(x => {
+  const rows = d.documenti.slice(0, cut(small ? 4 : big ? 10 : 3)).map(x => {
     const ts = x.data ? Date.parse(x.data) / 1000 : null;
     const tag = x.tag ? `<span class="tag" style="--c:${esc(x.tag.colore)}">${esc(x.tag.nome)}</span>` : "";
     return `<a class="dr" href="${esc(x.link)}"><span class="dic"><img src="${icon}" alt=""></span><span class="dt"><span class="t1" style="display:block">${esc(x.titolo)}</span><span class="t2">${ts ? ago(ts) : ""}</span></span>${tag}</a>`;
@@ -627,7 +622,7 @@ function renderRss() {
   const small = matchMedia("(max-width:899px)").matches;
   const seen = new Set(), first = [], rest = [];
   d.articoli.forEach(a => (seen.has(a.fonte) ? rest : (seen.add(a.fonte), first)).push(a));
-  const list = first.concat(rest).slice(0, small ? 5 : 4);
+  const list = first.concat(rest).slice(0, cut(small ? 5 : 4));
   const items = list.map(a => {
     const isNew = lastSeen && a.data && a.data > lastSeen;
     const img = a.immagine ? `<img src="${esc(a.immagine)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
@@ -718,7 +713,9 @@ function syncCustom() {
   (D.custom || []).forEach(c => { WIDGETS[c.id] = [() => c.nome, () => renderCustom(c)]; WIDGET_LINK[c.id] = () => c.link || null; });
 }
 const BASE_LAYOUT = [["adg", 2], ["svc", 2], ["nas", 1], ["dev", 1], ["bak", 1], ["act", 1], ["pve", 2], ["ha", 1], ["cal", 1], ["doc", 1], ["rss", 2]];
-const defaultLayout = () => BASE_LAYOUT.concat(((D && D.custom) || []).map(c => [c.id, 1])).map(([id, w]) => ({ id, w, on: true }));
+// Classico: il NAS in primo piano, la pubblicità più piccola / Classic: the NAS first, ads smaller
+const BASE_CLASSIC = [["nas", 2], ["svc", 2], ["dev", 1], ["bak", 1], ["adg", 1], ["cal", 1], ["act", 1], ["doc", 1], ["rss", 2], ["pve", 2], ["ha", 1]];
+const defaultLayout = () => (D && theme() === "classic" ? BASE_CLASSIC : BASE_LAYOUT).concat(((D && D.custom) || []).map(c => [c.id, 1])).map(([id, w]) => ({ id, w, on: true }));
 let EDIT = false, WORK = null, DRAG = null;
 const WIDGET_LINK = {
   adg: () => D.link_adguard || D.link_pihole, svc: () => D.link_uptime, nas: () => D.link_truenas,
@@ -764,18 +761,22 @@ function packRows(vis) {
   return rows;
 }
 
+const SPLIT = "<!--app-->"; // le app stanno tra i guasti (solo Classico, telefono) e i riquadri / the apps go between faults (Classic, phone) and widgets
 function renderBento() {
   const L = layout(), vis = L.filter(x => x.on);
-  const packed = packRows(vis);
+  let packed = packRows(vis);
+  const cl = theme() === "classic" ? classicPlan(packed) : null; // Classico: guasti davanti, misure in dodicesimi / faults first, sizes in twelfths
+  if (cl) packed = cl.packed;
   const rows = Math.max(1, packed.length);
   const spans = new Map(packed.flat().map(c => [c.x.id, c.span]));
   // ultima riga con soli riquadri leggeri: più bassa / last row with only light widgets: shorter
   const lastLight = packed.length > 1 && packed.at(-1).every(c => LIGHT(c.x.id));
   const tmpl = lastLight ? `repeat(${rows - 1},minmax(0,1fr)) minmax(0,.62fr)` : `repeat(${rows},minmax(0,1fr))`;
-  const body = vis.map(x => {
+  const one = x => {
     let h = WIDGETS[x.id][1]();
     const link = !EDIT && WIDGET_LINK[x.id] && WIDGET_LINK[x.id]();
     h = h.replace('<section class="card ', `<section data-w="${x.id}"${link ? ` data-href="${esc(link)}"` : ""} style="grid-column:span ${spans.get(x.id) || x.w}" class="card w${x.w}${link ? " linked" : ""} `);
+    if (cl) h = cl.deco(h, x.id);
     if (EDIT) {
       const tb = `<div class="edt"><span class="hdl" data-drag="${x.id}" title="${T("Trascina per spostare", "Drag to move")}">⠿</span><span class="sz">` +
         [[1, T("P", "S"), T("Piccola", "Small")], [2, "M", T("Media", "Medium")], [4, T("G", "L"), T("Grande", "Large")]].map(([n, l, t]) => `<button data-size="${x.id}:${n}" title="${t}" class="${n === x.w ? "sel" : ""}">${l}</button>`).join("") +
@@ -784,8 +785,11 @@ function renderBento() {
       h = h.slice(0, i) + tb + h.slice(i);
     }
     return h;
-  }).join("");
-  return `<div class="bento${EDIT ? " editing" : ""}" style="--rows:${rows};--tmpl:${tmpl}">${body}</div>`;
+  };
+  const list = packed.flat().map(c => c.x), up = cl ? cl.up : []; // up: sul telefono i guasti stanno sopra le app / on the phone faults go above the apps
+  const body = list.filter(x => !up.includes(x.id)).map(one).join("");
+  const top = up.length ? `<div class="bento up">${list.filter(x => up.includes(x.id)).map(one).join("")}</div>` : "";
+  return top + SPLIT + `<div class="bento${EDIT ? " editing" : ""}" style="--rows:${rows};--tmpl:${tmpl}">${body}</div>`;
 }
 
 function renderEditBar() {
@@ -802,6 +806,29 @@ async function saveLayout(l) {
   const r = await api("/api/disposizione", { disposizione: l });
   if (!r.ok) throw new Error();
   D.layout = l;
+}
+
+// spegnimento e riavvio veri, dopo la conferma / the actual shutdown and restart, once confirmed
+async function doShutdown(sd) {
+  sd.dataset.busy = "1"; sd.textContent = T("Spegnimento…", "Shutting down…");
+  try {
+    const res = await api("/api/spegni", { id: sd.dataset.shutdown });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.errore || "error");
+    sd.textContent = T("Si sta spegnendo", "Shutting down");
+    setTimeout(load, 30000);
+  } catch (err) { sd.textContent = T("Non riuscito: ", "Failed: ") + err.message; delete sd.dataset.busy; setTimeout(() => { sd.textContent = sd.dataset.label; }, 8000); }
+}
+async function doRestart(r) {
+  const isBadge = r.classList.contains("badge");
+  r.dataset.busy = "1"; r.textContent = isBadge ? "…" : T("Riavvio in corso…", "Restarting…");
+  try {
+    const res = await api("/api/riavvia", { app: r.dataset.restart });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.errore || "error");
+    r.textContent = isBadge ? "✓" : T("Riavviato, torna verde tra poco", "Restarted, it will turn green shortly");
+    setTimeout(load, 5000);
+  } catch (err) { r.textContent = isBadge ? "✕" : T("Non riuscito: ", "Failed: ") + err.message; delete r.dataset.busy; }
 }
 
 document.addEventListener("click", async e => {
@@ -821,6 +848,7 @@ document.addEventListener("click", async e => {
     catch (err) { D.tema = prev; lastHtml = ""; render(); }
     return;
   }
+  if (classicClick(e)) return;
   const lk = !EDIT && e.target.closest(".card.linked[data-href]");
   if (lk && !e.target.closest("a,button,[data-restart],[data-wake],[data-shutdown],input")) {
     if (window.getSelection && String(window.getSelection())) return;
@@ -836,15 +864,8 @@ document.addEventListener("click", async e => {
       setTimeout(() => { if (sd.classList.contains("ask")) { sd.classList.remove("ask"); sd.textContent = sd.dataset.label; } }, 4000);
       return;
     }
-    sd.classList.remove("ask"); sd.dataset.busy = "1"; sd.textContent = T("Spegnimento…", "Shutting down…");
-    try {
-      const res = await api("/api/spegni", { id: sd.dataset.shutdown });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.errore || "error");
-      sd.textContent = T("Si sta spegnendo", "Shutting down");
-      setTimeout(load, 30000);
-    } catch (err) { sd.textContent = T("Non riuscito: ", "Failed: ") + err.message; delete sd.dataset.busy; setTimeout(() => { sd.textContent = sd.dataset.label; }, 8000); }
-    return;
+    sd.classList.remove("ask");
+    return doShutdown(sd);
   }
   const r = e.target.closest("[data-restart]");
   if (r && D) {
@@ -857,15 +878,8 @@ document.addEventListener("click", async e => {
       setTimeout(() => { if (r.classList.contains("ask")) { r.classList.remove("ask"); r.textContent = isBadge ? "↻" : r.dataset.label; } }, 4000);
       return;
     }
-    r.classList.remove("ask"); r.dataset.busy = "1"; r.textContent = isBadge ? "…" : T("Riavvio in corso…", "Restarting…");
-    try {
-      const res = await api("/api/riavvia", { app: r.dataset.restart });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.errore || "error");
-      r.textContent = isBadge ? "✓" : T("Riavviato, torna verde tra poco", "Restarted, it will turn green shortly");
-      setTimeout(load, 5000);
-    } catch (err) { r.textContent = isBadge ? "✕" : T("Non riuscito: ", "Failed: ") + err.message; delete r.dataset.busy; }
-    return;
+    r.classList.remove("ask");
+    return doRestart(r);
   }
   const b = e.target.closest("[data-edit],[data-size],[data-hide],[data-show],[data-reset],[data-cancel],[data-done]");
   if (!b || !D) return;
@@ -925,7 +939,7 @@ addEventListener("touchstart", () => { touching = true; }, { passive: true });
 // automatic refresh: wait until the finger and the scrolling have stopped
 function renderWhenIdle() {
   clearTimeout(pendingRender);
-  if (touching || Date.now() - lastScroll < 1200) { pendingRender = setTimeout(renderWhenIdle, 600); return; }
+  if (touching || holding() || Date.now() - lastScroll < 1200) { pendingRender = setTimeout(renderWhenIdle, 600); return; }
   render();
 }
 
@@ -940,27 +954,27 @@ function render() {
     renderSala(); markSeen();
     return;
   }
-  const head = th === "journal" ? renderJournalHead() : th === "breath" ? renderBreathHead() : renderTop() + `<div class="heroRow">${renderHero()}${renderRings()}</div>`;
-  const html = head +
-    renderApps() +
-    renderBento() + renderEditBar();
+  const head = th === "journal" ? renderJournalHead() : th === "breath" ? renderBreathHead() : renderTop() + `<div class="heroRow">${classicHero()}</div>`;
+  const html = head + renderBento().replace(SPLIT, () => renderApps()) + renderEditBar();
   // niente da cambiare: non ridisegniamo (evita il tremolio delle icone su iPhone)
   // nothing changed: don't rebuild the page (avoids icons flickering on iPhone)
   const app = document.getElementById("app");
   if (html === lastHtml && app.firstElementChild && app.firstElementChild === lastNode) return;
+  const classic = th === "classic" && lastTheme === "classic", snap = classic ? classicBefore() : null;
   const BIG = ".card .huge, .card .big";
   const before = new Map([...app.querySelectorAll(BIG)].map(el => [el.closest(".card").id, el.textContent]));
   lastHtml = html;
   app.innerHTML = html;
   lastNode = app.firstElementChild;
   // numeri cambiati: piccola animazione / changed numbers: small animation
-  if (before.size) app.querySelectorAll(BIG).forEach(el => { const o = before.get(el.closest(".card").id); if (o != null && o !== el.textContent) el.classList.add("bump"); });
+  if (before.size && !classic) app.querySelectorAll(BIG).forEach(el => { const o = before.get(el.closest(".card").id); if (o != null && o !== el.textContent) el.classList.add("bump"); });
   document.getElementById("app").classList.remove("plain");
   document.documentElement.classList.remove("free");
   document.getElementById("tab").style.display = "";
   if (active !== null) { const q = document.getElementById("q"); q.value = active; q.focus(); }
   bind();
   fitLists();
+  if (th === "classic") classicAfter(snap);
   if (th === lastTheme) syncPhase(); // non durante l'ingresso / not during the intro
   if (th !== lastTheme) { // animazione d'ingresso solo all'apertura o al cambio tema / intro only on open or theme change
     lastTheme = th;
@@ -999,7 +1013,10 @@ function goSearch(text) {
 }
 function bind() {
   document.getElementById("cerca").onsubmit = e => { e.preventDefault(); goSearch(document.getElementById("q").value); };
-  document.querySelectorAll("[data-wake]").forEach(b => {
+  bindWake(document);
+}
+function bindWake(root) {
+  root.querySelectorAll("[data-wake]").forEach(b => {
     b.onclick = async () => {
       const label = b.querySelector("[data-wl]");
       if (!b.classList.contains("ask")) {
@@ -1046,7 +1063,7 @@ async function load() {
     if (D.lingua && D.lingua !== LANG) setLang(D.lingua);
     if (D.primo_avvio && window.openSetup) return window.openSetup(true);
     const keepSent = [...document.querySelectorAll(".power.sent")].map(b => b.dataset.wake);
-    if (touching || Date.now() - lastScroll < 1200) { renderWhenIdle(); return; } // stai scorrendo: dopo / you're scrolling: later
+    if (touching || holding() || Date.now() - lastScroll < 1200) { renderWhenIdle(); return; } // stai scorrendo: dopo / you're scrolling: later
     render();
     keepSent.forEach(id => { const b = document.querySelector(`[data-wake="${id}"]`); if (b) { b.classList.add("sent"); b.querySelector("[data-wl]").textContent = T("Accensione inviata, attendi…", "Power-on sent, please wait…"); } });
   } catch (e) {

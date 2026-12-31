@@ -4,8 +4,19 @@
 - **New theme: Control room** ("Sala di controllo"). One soft light behind the page tells how the home is doing: green when all is well, amber when something needs a look, red when something is down. Colour is used for nothing else.
 - A big headline says it in words. The NAS sits in the middle and the other cards around it; **when something breaks, its card takes the big spot** with the button to fix it, then goes back once it is solved.
 - Tap a card and it **opens full screen** with charts, details and buttons. On a phone the cards are swiped with a finger, with the app bar at the bottom.
-- Restart, shut down and power on ask for a second tap, as in the other themes. ✎ opens a simple list to reorder or hide cards (shared by all themes).
+- Restart, shut down and power on ask for a second tap, as in Journal and Breath. ✎ opens a simple list to reorder or hide cards (shared by all themes).
 - Pick it in ⚙ Settings or with ◐. It is built with React, Motion and NumberFlow, and is **downloaded only when selected**: the other themes stay as light as before. With "reduce motion" on, the light and the cards stay still.
+
+## 0.11.0
+The **Classic** theme is refreshed. Journal and Breath are unchanged.
+- **One status message** under the greeting ("All is well", or what is wrong and since when) instead of repeating it in three places. The green of things that work is softer, so a problem stands out.
+- **Faults come first**: a widget with a problem gets a glowing border and moves to the top (on the phone, above the apps), then goes back to its place once solved. Your layout is not changed.
+- **Widgets open**: tap one to see it full screen with all the details and the button to open the service. Esc, ✕ or a click outside closes it.
+- **Press and hold** to restart an app or shut down a device: letting go early does nothing. From the keyboard, Enter twice as before.
+- **Rolling numbers** when a value changes.
+- **Activity** gets narrower on wide screens on quiet days (only successful backups in the last 24 hours) and leaves the room to its neighbours.
+- New default layout for Classic, with the NAS first. If you have already arranged your widgets, your order stays: for the new one use ✎ → Reset.
+- Animations are off with the system's "reduce motion".
 
 ## 0.10.0
 - **Backup and restore** in ⚙ Settings: one file with settings, layout and space measurements. Passwords, keys, calendar links and Hommet's SSH key are left out, or included **encrypted** with a password you choose (the page password is asked too). Restore it from ⚙ or from the first setup page of a new Hommet; if keys are missing it lists which ones to type in again.

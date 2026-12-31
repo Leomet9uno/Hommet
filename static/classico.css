@@ -1,0 +1,138 @@
+/* ---------- Tema Classico rinnovato (0.11) / refreshed Classic theme ----------
+   Tutto sotto .t-classic: gli altri temi non cambiano. / Everything under .t-classic: the other themes don't change. */
+
+/* un solo messaggio di stato / one status message */
+.t-classic .esito{display:flex;gap:14px;align-items:flex-start;margin-top:20px}
+.t-classic .esito>i{width:38px;height:38px;flex:none;border-radius:50%;display:grid;place-items:center;font:700 17px G,sans-serif;background:rgba(79,176,131,.18);color:var(--sage-ink)}
+.t-classic .esito>div{min-width:0}
+.t-classic .esito>div>b{display:block;font-size:22px;letter-spacing:-.02em;line-height:1.2}
+.t-classic .esito span:not(.mono){display:block;font-size:14px;line-height:1.45;color:var(--soft);margin-top:4px}
+.t-classic .esito span b{color:var(--ink);font-weight:600}
+.t-classic .esito.ko>i{background:rgba(240,122,98,.2);color:var(--coral-ink)}
+.t-classic .esito.ko>div>b{color:var(--coral-ink)}
+.t-classic .esito.warn>i{background:rgba(231,182,90,.18);color:#F0C774}
+.t-classic .esito.warn>div>b{color:#F0C774}
+.t-classic .esito.wait>i{background:rgba(255,245,230,.08);color:var(--muted)}
+.t-classic .altri{list-style:none;margin:12px 0 0 52px;display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--soft)}
+.t-classic .altri li{display:flex;align-items:baseline;gap:9px}
+.t-classic .altri li:before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#E7B65A;transform:translateY(-1px)}
+.t-classic .altri li.ko:before{background:var(--coral)}
+.t-classic .cta .btn{white-space:nowrap}
+
+/* il verde "va tutto bene" si fa da parte, un problema risalta / the "all good" green steps back, a problem stands out */
+.t-classic :is(.bento,#sheet) .st i:not(.n):not(.bad):not(.warn):not(.mnt){background:rgba(127,208,166,.2)}
+.t-classic :is(.bento,#sheet) .bd i.ok{background:rgba(127,208,166,.2)}
+.t-classic :is(#w-svc,#w-nas,#w-bak) .chip.sage{display:none}
+.t-classic .bento .sr.alert .sn{font-weight:700}
+
+/* riquadri: si toccano per aprirli / widgets: tap to open */
+.t-classic .bento:not(.editing)>.card{cursor:pointer;transition:border-color .15s,background .15s}
+.t-classic .bento:not(.editing)>.card:not(.alarm):hover{border-color:rgba(255,245,230,.16)}
+.t-classic .bento>.card:focus{outline:none}
+.t-classic .bento>.card:focus-visible{outline:2px solid var(--coral-ink);outline-offset:3px}
+.t-classic .card.linked>.ch .eyebrow::after{content:none}
+.t-classic .nas:not(.w1) .big{font-size:56px}.t-classic .nas:not(.w1) .big small{font-size:16px}
+.t-classic .nas:not(.w1) .cap{height:14px}
+.t-classic .bento .adg.w1 .huge{font-size:40px;letter-spacing:-.03em}
+.t-classic .bento .adg.w1 .adtopl{display:none}
+
+@media (min-width:900px){
+  /* 12 colonne: ogni misura è un multiplo, e Attività può restringersi / 12 columns: every size is a multiple, and Activity can get narrower */
+  .t-classic .bento{grid-template-columns:repeat(12,minmax(0,1fr))!important}
+  .t-classic .bento>.card{grid-column:span var(--s,3)!important}
+  .t-classic .nas:not(.w1) .disks{grid-template-columns:repeat(auto-fit,minmax(84px,1fr))}
+}
+@media (max-width:1279px),(max-height:759px){.t-classic .heroRow{display:block}}
+@media (min-width:1280px) and (min-height:760px){
+  .t-classic .appbar{grid-row:3/5}
+  .t-classic .bento .nas .alm{flex:none}
+  .t-classic .bento .nas.w1.alarm .disks{display:none} /* con un allarme il posto serve al testo / with an alert the text needs the room */
+  .t-classic .nas:not(.w1) .big{font-size:clamp(40px,3vw,60px)}
+}
+@media (max-width:899px){
+  .t-classic .bento .act .ac:nth-child(n+6){display:none}
+  .t-classic .bento .act.vuota{display:flex;align-items:center;gap:14px;padding:14px 20px}
+  .t-classic .bento .act.vuota .ch{margin:0}
+  .t-classic .cta .btn.hold{flex:1 1 100%}
+}
+
+/* bordo luminoso sui guasti / glowing border on faults */
+@property --sa{syntax:"<angle>";inherits:false;initial-value:0deg}
+.t-classic .card.alarm{--gl:240,122,98;border-color:transparent;box-shadow:0 0 26px -8px rgba(var(--gl),.55)}
+.t-classic .card.alarm.f-warn{--gl:231,182,90}
+.t-classic .star{position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;padding:2px;z-index:1;
+  background:conic-gradient(from var(--sa),rgba(var(--gl),.28) 0 52%,rgba(var(--gl),.95) 80%,#FFE9DF 88%,rgba(var(--gl),.95) 92%,rgba(var(--gl),.28) 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:star 3.6s steps(108) infinite}
+@keyframes star{to{--sa:360deg}}
+
+/* numeri che scorrono / rolling numbers */
+.t-classic .odo{display:inline-block;position:relative;clip-path:inset(0);color:inherit}
+.t-classic .odo>s{visibility:hidden;text-decoration:none}
+.t-classic .odo>u{position:absolute;left:0;right:0;top:0;text-decoration:none;text-align:center}
+.t-classic .odo>u>b{display:block;font:inherit;color:inherit}
+
+/* tieni premuto / press and hold */
+.t-classic :is([data-shutdown],[data-restart]){touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  background-image:linear-gradient(var(--coral),var(--coral));background-repeat:no-repeat;background-size:0 100%;transition:background-size .25s ease-out,color .15s}
+.t-classic .app.down{-webkit-touch-callout:none}
+.t-classic :is([data-shutdown],[data-restart]).hon{background-size:100% 100%;transition:background-size 1.3s linear,color .15s}
+.t-classic :is([data-shutdown],[data-restart]).hdone{background-size:100% 100%;transition:none}
+.t-classic .offbtn:is(.hon,.hdone){color:#fff;border-color:transparent}
+.t-classic .badge[data-restart]{background-image:linear-gradient(#fff,#fff);transition:background-size .25s ease-out,transform .2s}
+.t-classic .badge[data-restart].hon{color:#C33F2A;transform:scale(1.5);transition:background-size 1.3s linear,transform .2s}
+.t-classic .badge[data-restart].hdone{background-size:0 100%}
+
+/* riquadro aperto / opened widget */
+html.aperto{overflow:hidden}
+#scrim{position:fixed;inset:0;z-index:60;background:rgba(10,9,8,.74)}
+#sheet{position:fixed;z-index:61;inset:calc(env(safe-area-inset-top) + 8px) 8px calc(env(safe-area-inset-bottom) + 8px);background:#1D1B18;border:1px solid rgba(255,245,230,.1);border-radius:26px;overflow:hidden;box-shadow:0 40px 100px -20px #000}
+#sheet .in{height:100%;display:flex;flex-direction:column}
+#sheet .sh{flex:none;display:flex;align-items:center;gap:12px;min-height:68px;padding:14px 72px 10px 22px}
+#sheet .x{position:absolute;right:14px;top:14px;width:44px;height:44px;border-radius:50%;border:0;background:#2E2B27;color:var(--ink);font:500 16px G,sans-serif;cursor:pointer}
+#sheet .x:hover{background:#3A3631}
+#sheet .x:focus{outline:none}#sheet .x:focus-visible{outline:2px solid var(--coral-ink)}
+#sheet .sb{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:6px 22px 22px;display:block}
+#sheet .sa{flex:none;display:flex;flex-wrap:wrap;gap:10px;padding:14px 22px 20px;border-top:1px solid var(--line)}
+#sheet .bn{font:700 60px/1.05 IS,sans-serif;letter-spacing:-.04em;overflow-wrap:anywhere}
+#sheet .bn.lime{color:var(--lime)}
+#sheet .bn small{font:500 16px G,sans-serif;letter-spacing:0;color:var(--muted)}
+#sheet .say{font-size:16px;line-height:1.5;color:var(--soft);margin-top:8px}#sheet .say b{color:var(--ink)}
+#sheet .say span{color:var(--muted);overflow-wrap:anywhere}
+#sheet .cap{height:20px;margin:22px 0 12px}
+#sheet .fc{font-size:15px;margin:0 0 6px}
+#sheet .alm{display:block;font-size:14px;margin:12px 0 0;padding:11px 14px}
+#sheet .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;margin-top:18px}
+#sheet .tiles>div{background:#282521;border-radius:16px;padding:12px 14px;min-width:0}
+#sheet .tiles span{display:block;font-size:13px;color:var(--muted)}#sheet .tiles i{font-style:normal}
+#sheet .tiles b{display:block;font-size:19px;font-weight:600;margin-top:3px;overflow-wrap:anywhere}
+#sheet .tiles .bad{background:rgba(240,122,98,.15)}#sheet .tiles .bad b{color:var(--coral-ink)}
+#sheet .bars{flex:none;height:34vh;min-height:120px;margin-top:22px}
+#sheet .due{display:grid;gap:26px;margin-top:26px}
+#sheet h3{font-size:13px;font-weight:500;color:var(--muted);margin-bottom:6px}
+#sheet .tl>div{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+#sheet .tl span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sheet .tl b{font:500 14px GM,monospace;white-space:nowrap}#sheet .tl em{color:var(--coral-ink);font:inherit}
+#sheet .giu{padding-bottom:22px;margin-bottom:10px;border-bottom:1px solid var(--line)}
+#sheet .giu .bn{font-size:44px;color:var(--coral-ink)}
+#sheet .giu .st{margin-top:18px}#sheet .giu .st i{height:34px}
+#sheet .giu .cta{margin-top:18px}
+#sheet .svl{display:grid;gap:4px 40px}
+#sheet .svl>div{display:grid;grid-template-columns:1fr auto;gap:8px 12px;padding:10px 0;font-size:15px}
+#sheet .svl b{font:500 13px/1.5 GM,monospace;color:var(--muted)}
+#sheet .svl .st{grid-column:1/-1}#sheet .st{gap:3px}#sheet .svl .st i{height:16px;border-radius:4px}
+#sheet .arts{grid-template-columns:1fr}
+#sheet .evs{grid-template-columns:1fr;gap:10px}
+#sheet .evt,#sheet .art .at{white-space:normal}
+@media (max-width:899px){#sheet .sa .btn{flex:1 1 auto}#sheet .tiles>div{padding:11px 10px}#sheet .tiles b{font-size:16px;letter-spacing:-.02em}}
+@media (min-width:900px){
+  #sheet{inset:0;margin:auto;width:min(1080px,72vw);height:fit-content;max-height:calc(100vh - 80px)}
+  #sheet .in{height:auto;max-height:calc(100vh - 82px)}
+  #sheet .sh{padding:18px 84px 10px 32px}#sheet .x{right:22px;top:18px}
+  #sheet .sb{padding:6px 32px 28px}#sheet .sa{padding:18px 32px 24px}
+  #sheet .bn{font-size:88px}#sheet .bn small{font-size:20px}#sheet .giu .bn{font-size:60px}
+  #sheet .tiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  #sheet .due,#sheet .svl{grid-template-columns:1fr 1fr}
+  #sheet .arts{grid-template-columns:repeat(3,1fr);gap:22px}
+  #sheet .evs{grid-template-columns:1fr 1fr}
+}

@@ -17,6 +17,7 @@ Open http://localhost:8080 and complete the setup. No build step: edit the files
 |---|---|
 | `server.py` | Python standard library only. Background `collect_*` functions poll each service and store the result with `set_source()`; `build_payload()` serves it at `/api/dati`. Also: setup API (`/api/config`, `/api/prova`), login, Wake-on-LAN, TrueNAS app restart. |
 | `static/app.js` | Renders the dashboard. Each widget is a `render*` function; `T("italiano", "English")` returns the text in the current language. |
+| `static/classico.js`, `static/classico.css` | Classic theme: status message, faults first, widgets that open, rolling numbers, press and hold. Styles all live under `.t-classic`. |
 | `static/setup.js` | The 4-step setup page. |
 | `static/style.css` | All styles (dark theme, Montserrat + Geist Mono). |
 | `sala/` | Source of the Control room theme (React). Its build is `static/sala.js`, loaded only when that theme is selected. |
