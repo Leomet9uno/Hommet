@@ -13,3 +13,4 @@ Thumbs.db
 *.log
 *.tar.gz
 *.zip
+node_modules/

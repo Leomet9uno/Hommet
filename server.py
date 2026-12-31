@@ -44,7 +44,7 @@ PORT = int(os.environ.get("PORT", "8080"))
 STATE_FILE = os.path.join(DATA_DIR, "stato.json")
 LAYOUT_FILE = os.path.join(DATA_DIR, "disposizione.json")
 WIDGET_IDS = {"adg", "svc", "nas", "dev", "bak", "act", "cal", "doc", "rss", "pve", "ha"}
-THEMES = ("classic", "journal", "breath")
+THEMES = ("classic", "journal", "breath", "control")
 CUSTOM_ID = re.compile(r"c\d{1,3}")  # widget fai da te / custom widgets: c1, c2, ...
 
 
@@ -83,7 +83,7 @@ KEYS_IT_EN = {
     # 0.7: spegnimento via SSH / shutdown over SSH
     "ssh_utente": "ssh_user", "comando_spegni": "shutdown_command",
     # 0.8: temi / themes
-    "tema": "theme",  # valori / values: "classic", "journal", "breath"
+    "tema": "theme",  # valori / values: "classic", "journal", "breath", "control"
 }
 KEYS_EN_IT = {v: k for k, v in KEYS_IT_EN.items()}
 
@@ -193,7 +193,7 @@ _CTX.verify_mode = ssl.CERT_NONE  # certificati auto-firmati della rete di casa 
 _CTX_WEB = ssl.create_default_context()  # servizi su internet (GitHub, Telegram, Hetzner): certificato verificato
 
 
-VERSION = "0.10.0"
+VERSION = "0.12.0"
 
 
 def http_get(url, headers=None, timeout=8, as_json=True, auth=None, data=None, method=None, verify=False):

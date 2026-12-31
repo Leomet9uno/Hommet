@@ -1,0 +1,16 @@
+{
+  "name": "hommet-sala",
+  "private": true,
+  "license": "MIT",
+  "description": "Control room theme for Hommet (React). Output: ../static/sala.js",
+  "scripts": {
+    "build": "esbuild src/main.jsx --bundle --minify --target=es2021,safari15.4 --define:process.env.NODE_ENV='\"production\"' --legal-comments=eof --outfile=../static/sala.js"
+  },
+  "dependencies": {
+    "@number-flow/react": "0.6.2",
+    "esbuild": "0.28.2",
+    "motion": "15.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

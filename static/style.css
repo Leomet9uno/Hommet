@@ -497,7 +497,7 @@ h1{line-height:1.02!important;font-size:44px}
 .setup input.tiny{width:52px;height:30px;padding:0 6px;text-align:center;display:inline-block}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .hint{font-size:12.5px;color:var(--muted);line-height:1.45}.hint.ko,.ko{color:var(--coral-ink)}.ok{color:var(--sage-ink)}.wait{color:#E3B45C}
-.langs{display:flex;gap:8px}.langs button,.mini{height:34px;padding:0 14px;border-radius:99px;border:1px solid rgba(255,245,230,.16);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.langs{display:flex;flex-wrap:wrap;gap:8px}.langs button,.mini{height:34px;padding:0 14px;border-radius:99px;border:1px solid rgba(255,245,230,.16);background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
 .langs button.sel{background:rgba(255,245,230,.1)}
 .mini.add{border-style:dashed;color:var(--soft)}
 .shead{display:flex;justify-content:space-between;align-items:flex-end;gap:30px;margin-bottom:26px;flex-wrap:wrap}

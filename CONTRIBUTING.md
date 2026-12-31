@@ -9,7 +9,7 @@ git clone https://github.com/Leomet9uno/Hommet.git && cd Hommet
 CONFIG_DIR=./config DATA_DIR=./data PORT=8080 python3 server.py
 ```
 
-Open http://localhost:8080 and complete the setup. No build step: edit the files and reload the page.
+Open http://localhost:8080 and complete the setup. No build step: edit the files and reload the page (the Control room theme is the only exception, see below).
 
 ## How it is organised
 
@@ -19,6 +19,7 @@ Open http://localhost:8080 and complete the setup. No build step: edit the files
 | `static/app.js` | Renders the dashboard. Each widget is a `render*` function; `T("italiano", "English")` returns the text in the current language. |
 | `static/setup.js` | The 4-step setup page. |
 | `static/style.css` | All styles (dark theme, Montserrat + Geist Mono). |
+| `sala/` | Source of the Control room theme (React). Its build is `static/sala.js`, loaded only when that theme is selected. |
 | `extra/salute.py` | Optional tiny health agent for a second device. |
 
 Internal variable names and some comments are in Italian (the project started as a personal Italian homescreen). Config files use English keys; `KEYS_IT_EN` in `server.py` maps them.
@@ -29,6 +30,16 @@ Internal variable names and some comments are in Italian (the project started as
 2. **Setup**: add a test in `test_service()` and a card in `SERVICES` / `serviceBody()` in `static/setup.js`.
 3. **Page**: add `renderMyservice()` in `static/app.js`, register it in `WIDGETS` and `BASE_LAYOUT`. Use `T(it, en)` for every text.
 4. Keep it light: one request every minute or less, timeouts on every call, never send secrets to the browser.
+
+## The Control room theme
+
+It lives in `sala/src` and reuses the helpers of `static/app.js` (`T`, `src`, `heroParts`…). After a change, rebuild and commit `static/sala.js` too, so nobody needs Node to run Hommet:
+
+```bash
+cd sala && npm ci && npm run build
+```
+
+`model.js` turns the data into what each card shows, `place.js` decides where cards sit, `body.jsx` draws them, `curve.js` holds every easing curve. A new widget needs an entry in `model.js`. Styles are in `static/sala.css`.
 
 ## Pull requests
 
