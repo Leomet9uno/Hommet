@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0
+The **Classic** theme is refreshed. Journal and Breath are unchanged.
+- **One status message** under the greeting ("All is well", or what is wrong and since when) instead of repeating it in three places. The green of things that work is softer, so a problem stands out.
+- **Faults come first**: a widget with a problem gets a glowing border and moves to the top (on the phone, above the apps), then goes back to its place once solved. Your layout is not changed.
+- **Widgets open**: tap one to see it full screen with all the details and the button to open the service. Esc, ✕ or a click outside closes it.
+- **Press and hold** to restart an app or shut down a device: letting go early does nothing. From the keyboard, Enter twice as before.
+- **Rolling numbers** when a value changes.
+- **Activity** gets narrower on wide screens on quiet days (only successful backups in the last 24 hours) and leaves the room to its neighbours.
+- New default layout for Classic, with the NAS first. If you have already arranged your widgets, your order stays: for the new one use ✎ → Reset.
+- Animations are off with the system's "reduce motion".
+
 ## 0.10.0
 - **Backup and restore** in ⚙ Settings: one file with settings, layout and space measurements. Passwords, keys, calendar links and Hommet's SSH key are left out, or included **encrypted** with a password you choose (the page password is asked too). Restore it from ⚙ or from the first setup page of a new Hommet; if keys are missing it lists which ones to type in again.
 - **Plain-words diagnosis**: when several services go down together, Hommet checks the machine they run on and says "It's probably the NAS" (off, just restarted, or on but with its apps down) or "your home network", instead of listing separate problems. In all three themes.
