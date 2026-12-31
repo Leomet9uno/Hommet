@@ -124,7 +124,8 @@ function App() {
   const shown = open && ids.includes(open) ? open : null, busy = !!(shown || panel);
   // finché guardi il servizio riparato, resta davanti / while you look at the repaired service, it stays in front
   const focus = hs.focus || (shown === "svc" && back ? "svc" : null);
-  const need = shown && cards[shown] ? 250 + (cards[shown].rows || []).reduce((a, r) => a + (r.sub || r.act ? 62 : 48), 0) + (cards[shown].space ? 130 : 0) : 0;
+  // da PC le righe stanno su due colonne / on a PC rows sit on two columns
+  const need = shown && cards[shown] ? 250 + (cards[shown].rows || []).filter((r, i) => W < 900 || i % 2 === 0).reduce((a, r) => a + (r.sub || r.act ? 62 : 48), 0) + (cards[shown].space ? 130 : 0) : 0;
   const { r: R, order, height, pitch, w: cardW } = place({ W, H, sb, ids, focus, top: ch + (phone ? 8 : 20), open: shown, scroll: scroller.current ? scroller.current.scrollTop : 0, need });
 
   const off = useMotionValue(0), N = order.length, at = Math.min(idx, Math.max(0, N - 1));

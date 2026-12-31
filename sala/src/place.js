@@ -39,7 +39,7 @@ export function place({ W, H, sb, ids, focus, top, open, scroll, need }) {
   order.forEach((id, i) => { r[id] = i ? slots[i - 1] : big[0]; });
   if (r[open]) {
     const full = open === "nas" || open === "svc" || open === "adg";
-    const w = Math.min(W - (W < 1100 ? 32 : 2 * P), full ? 1500 : 860), h = Math.min(H - 44, full ? 900 : Math.max(420, need || 0));
+    const w = Math.min(W - (W < 1100 ? 32 : 2 * P), full ? 1500 : 860), h = Math.min(H - 44, full ? 900 : Math.max(380, need || 0));
     r[open] = { x: (W - w) / 2, y: scroll + (H - h) / 2, w, h, mode: "o" };
   }
   return { r, order, height, pitch: 0 };

@@ -11,8 +11,10 @@ export const markRestart = app => { localRestarts[app] = Date.now() / 1000; };
 // What is wrong, and in which card. bad = red, wait = amber
 export function house() {
   const p = heroParts(), issues = {}, now = Date.now() / 1000;
-  const lastTry = x => Math.max((D.riavvii || {})[x.truenas] || 0, localRestarts[x.truenas] || 0);
-  const restarting = p.down.length > 0 && !p.dg && p.down.every(x => x.truenas && now - lastTry(x) < 180 && (!x.giu_da || lastTry(x) >= x.giu_da));
+  // riavviato da poco: da qui (orologio di questo dispositivo) o dal server (orologio del server) / restarted just now: from here (this device's clock) or by the server (server's clock)
+  Object.keys(localRestarts).forEach(k => { if (!p.down.some(x => x.truenas === k)) delete localRestarts[k]; });
+  const trying = x => { const s = (D.riavvii || {})[x.truenas] || 0; return now - (localRestarts[x.truenas] || 0) < 180 || ((D.ts || now) - s < 180 && s >= (x.giu_da || 0)); };
+  const restarting = p.down.length > 0 && !p.dg && p.down.every(x => x.truenas && trying(x));
   if (p.down.length) issues.svc = restarting || (p.dg && p.dg.d.tipo === "riavvio") ? "wait" : "bad";
   else if (kumaBlind()) issues.svc = "wait";
   if (p.bakKo.length) issues.bak = "bad";
