@@ -1,18 +1,30 @@
+<div align="center">
+
+<img src="static/icona.png" width="88" alt="">
+
 # Hommet
 
-**Una homescreen bella e leggera per la tua rete di casa.** Una sola pagina che ti dice, a parole, se a casa va tutto bene: servizi, NAS, backup, blocco pubblicità, dispositivi, calendario, documenti e notizie.
+**La homescreen che ti dice, a parole, se a casa va tutto bene.**<br>
+Servizi, NAS, backup, blocco pubblicità, dispositivi, calendario, documenti e notizie in una sola pagina.
+
+[![Versione](https://img.shields.io/github/v/release/Leomet9uno/Hommet?label=versione&color=F07A62)](https://github.com/Leomet9uno/Hommet/releases)
+[![Licenza MIT](https://img.shields.io/badge/licenza-MIT-4FB083)](LICENSE)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-offrimi_un_caffè-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/leomet)
 
 🇬🇧 [Read in English](README.md)
 
-![Hommet su uno schermo da PC](docs/screenshot.it.png)
+[![Hommet in azione: tocca per il video](docs/promo-it.webp)](docs/promo-it.mp4)
 
-Disponibile in **italiano** e **inglese**. Si configura tutto **dal browser**: nessun file da modificare.
+[▶ Guarda il video (41 secondi)](docs/promo-it.mp4) · [Installa con un comando](#installazione-docker)
+
+</div>
 
 ## Perché Hommet
 
 - **Frasi chiare, niente grafici misteriosi**: "Va tutto bene" oppure "Immich non risponde", con il motivo.
 - **Sta tutto in una schermata** sul monitor del PC (senza scorrere), con una versione apposta per il telefono.
 - **Leggerissimo**: un solo file Python **senza dipendenze**, circa 30 MB di RAM. Gira tranquillo su un Raspberry Pi 3.
+- **Italiano e inglese**, a scelta.
 - **Mostra solo quello che usi**: i widget dei servizi non configurati non compaiono.
 - **Modalità Modifica**: trascina, ridimensiona e nascondi i widget direttamente dalla pagina.
 - **Riavvia le app bloccate**: tenendo premuto un pulsante (o in automatico) riavvia un'app di TrueNAS che non risponde.
@@ -21,6 +33,19 @@ Disponibile in **italiano** e **inglese**. Si configura tutto **dal browser**: n
 - **I guasti passano davanti**: nel tema Classico il riquadro con un problema si illumina e sale in cima. Tocca un riquadro per aprirlo con tutti i dettagli.
 - **Dice la causa, non solo i sintomi**: se più app cadono insieme, controlla la macchina che le ospita e scrive "probabilmente è il NAS".
 - **Previsioni sullo spazio**: "al ritmo attuale si riempie tra 14 mesi", per il NAS e per Hetzner (dopo 7 giorni di misure).
+
+## Quattro stili
+
+Si cambiano al volo con il pulsante ◐ o dall'ingranaggio ⚙. Stesse informazioni, quattro caratteri diversi.
+
+<table>
+<tr><td width="50%" valign="top"><img src="docs/theme-classic.it.png" alt="Tema Classico"><br><b>Classico</b><br>Scuro e completo: tutto in una schermata. Un guasto si illumina e sale in cima.</td><td width="50%" valign="top"><img src="docs/theme-journal.it.png" alt="Tema Giornale"><br><b>Giornale</b><br>Carta chiara e titoli da prima pagina, con la striscia delle ultime notizie di casa.</td></tr>
+<tr><td width="50%" valign="top"><img src="docs/theme-breath.it.png" alt="Tema Respiro"><br><b>Respiro</b><br>Un cerchio che respira piano se va tutto bene. Il resto sta nei bollini.</td><td width="50%" valign="top"><img src="docs/theme-control.it.png" alt="Tema Sala di controllo"><br><b>Sala di controllo</b><br>Una luce dietro la pagina: verde, ambra o rossa. Tocca un riquadro e si apre a tutto schermo.</td></tr>
+</table>
+
+Ognuno ha la sua versione per il telefono:
+
+![I quattro stili sul telefono](docs/phones.it.png)
 
 ## Widget
 
@@ -67,7 +92,7 @@ Poi apri `http://<ip-del-server>:8080`. La prima volta Hommet ti accoglie con un
 3. **App e dispositivi**: le tue scorciatoie (icone da [dashboardicons.com](https://dashboardicons.com)) e i dispositivi da controllare o accendere.
 4. **Riepilogo**: salvi e Hommet si riavvia con le tue impostazioni.
 
-![Configurazione, passo 1](docs/setup-1.png)
+![Configurazione, passo 1](docs/setup-1.it.png)
 
 ## Configurazione
 
@@ -86,6 +111,9 @@ Per ripristinare premi **Ripristina da file**, in ⚙ o nella prima pagina di un
 
 ### Dove trovare le chiavi
 
+<details>
+<summary>Mostra come, servizio per servizio</summary>
+
 - **Password della pagina**: la imposti nel passo 1 (oppure con la variabile `HOMMET_PASSWORD`). Fortemente consigliata.
 - **TrueNAS**: crea un utente apposta con il ruolo *Read-Only Administrator* (più *Scrittura app* se vuoi il riavvio), poi *Chiavi API → Aggiungi*. Usa `https://`: TrueNAS revoca le chiavi usate in http.
 - **Paperless-ngx**: *Il mio profilo → Token di autenticazione API*.
@@ -96,6 +124,8 @@ Per ripristinare premi **Ripristina da file**, in ⚙ o nella prima pagina di un
 - **Proxmox VE**: *Datacenter → Permessi → Token API*, crea un token e dagli il ruolo **PVEAuditor** su `/`; incollalo come `utente@realm!nome=segreto`.
 - **Home Assistant**: il tuo profilo → *Sicurezza → Token di accesso a lunga durata*. Le entità sono nomi come `sensor.temperatura_soggiorno`.
 - **Telegram** (facoltativo, avvisi di riavvio): token del bot da @BotFather e il tuo chat id.
+
+</details>
 
 ### Widget fai da te (qualsiasi JSON)
 
@@ -119,15 +149,12 @@ sudo cp salute.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now salute
 ```
 
-## ☕ Supporta il progetto
-
-Hommet è gratuito e open source. Se ti è utile, puoi offrirmi un caffè:
-
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Supporta%20Hommet-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/leomet)
-
 Poi, in ⚙ → App e dispositivi, scrivi in **Agente salute** di quel dispositivo `http://<ip-del-dispositivo>:9101/`.
 
 ### Spegnere un PC
+
+<details>
+<summary>Mostra le istruzioni per Windows e Linux</summary>
 
 Hommet può spegnere un computer via SSH, con una sua chiave (nessuna password salvata). Nella configurazione ⚙, passo 3, scrivi l'**Utente SSH** del dispositivo: Hommet ti mostra la sua chiave pubblica. Accanto al dispositivo acceso compare il pulsante **Spegni** (si tocca due volte per confermare).
 
@@ -145,6 +172,8 @@ Hommet può spegnere un computer via SSH, con una sua chiave (nessuna password s
 4. L'utente SSH è il tuo nome utente di Windows (il nome della cartella in `C:\Users`, oppure scrivi `whoami` in PowerShell: è la parte dopo `\`). L'account deve essere amministratore.
 
 **Linux**: aggiungi la chiave a `~/.ssh/authorized_keys` dell'utente e come comando metti `sudo poweroff` (l'utente deve poter usare `sudo poweroff` senza password).
+
+</details>
 
 ## Sicurezza
 
@@ -186,3 +215,9 @@ Idee, segnalazioni e nuovi widget sono benvenuti: vedi [CONTRIBUTING.md](CONTRIB
 ## Licenza
 
 [MIT](LICENSE). Caratteri: [Montserrat](https://github.com/JulietaUla/Montserrat), [Geist Mono](https://github.com/vercel/geist-font), [Newsreader](https://github.com/productiontype/Newsreader) e [Archivo](https://github.com/Omnibus-Type/Archivo), tutti con licenza SIL Open Font License (vedi `static/fonts`). Il tema Sala di controllo include React, Motion e NumberFlow, tutti MIT (vedi `static/sala-licenze.txt`).
+
+## ☕ Supporta il progetto
+
+Hommet è gratuito e open source. Se ti è utile, puoi offrirmi un caffè:
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Supporta%20Hommet-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/leomet)
