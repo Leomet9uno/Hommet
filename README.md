@@ -1,18 +1,30 @@
+<div align="center">
+
+<img src="static/icona.png" width="88" alt="">
+
 # Hommet
 
-**A beautiful, lightweight homescreen for your home lab.** One page that tells you, in plain words, whether everything at home is fine: services, NAS, backups, ad blocking, devices, calendar, documents and news.
+**The homescreen that tells you, in plain words, whether everything at home is fine.**<br>
+Services, NAS, backups, ad blocking, devices, calendar, documents and news on one page.
+
+[![Release](https://img.shields.io/github/v/release/Leomet9uno/Hommet?label=release&color=F07A62)](https://github.com/Leomet9uno/Hommet/releases)
+[![MIT license](https://img.shields.io/badge/license-MIT-4FB083)](LICENSE)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/leomet)
 
 🇮🇹 [Leggi in italiano](README.it.md)
 
-![Hommet on a desktop screen](docs/screenshot.png)
+[![Hommet in action: click for the video](docs/promo-en.webp)](docs/promo-en.mp4)
 
-Available in **English** and **Italian**. Everything is set up **from the browser**: no files to edit.
+[▶ Watch the video (41 seconds)](docs/promo-en.mp4) · [Install with one command](#install-docker)
+
+</div>
 
 ## Why Hommet
 
 - **Plain words, not cryptic charts**: "All is well" or "Immich is down", with the reason.
 - **Fits on one screen** on a desktop monitor (no scrolling), with a dedicated phone layout.
 - **Tiny**: a single Python file with **no dependencies**, ~30 MB of RAM. Runs happily on a Raspberry Pi 3.
+- **English and Italian**, your choice.
 - **Only shows what you use**: widgets for services you haven't configured simply don't appear.
 - **Edit mode**: drag, resize and hide widgets right on the page.
 - **Restart stuck apps**: press and hold a button (or let Hommet do it automatically) to restart a TrueNAS app that stopped responding.
@@ -21,6 +33,19 @@ Available in **English** and **Italian**. Everything is set up **from the browse
 - **Faults come first**: in the Classic theme a widget with a problem lights up and moves to the top. Tap a widget to open it with all the details.
 - **Names the cause, not just the symptoms**: when several apps go down together, it checks the machine they run on and says "it's probably the NAS".
 - **Space forecast**: "at the current pace it fills up in 14 months", for the NAS and Hetzner (after 7 days of measurements).
+
+## Four looks
+
+Switch at any time with the ◐ button or from the ⚙ gear. Same information, four different characters.
+
+<table>
+<tr><td width="50%" valign="top"><img src="docs/theme-classic.png" alt="Theme: Classic"><br><b>Classic</b><br>Dark and complete: everything on one screen. A fault lights up and moves to the top.</td><td width="50%" valign="top"><img src="docs/theme-journal.png" alt="Theme: Journal"><br><b>Journal</b><br>Light paper and front-page headlines, with a ticker of the latest from home.</td></tr>
+<tr><td width="50%" valign="top"><img src="docs/theme-breath.png" alt="Theme: Breath"><br><b>Breath</b><br>A circle that breathes slowly when all is well. The rest is in the chips.</td><td width="50%" valign="top"><img src="docs/theme-control.png" alt="Theme: Control room"><br><b>Control room</b><br>One light behind the page: green, amber or red. Tap a card and it opens full screen.</td></tr>
+</table>
+
+Each one has its own phone layout:
+
+![The four looks on a phone](docs/phones.png)
 
 ## Widgets
 
@@ -68,7 +93,6 @@ Then open `http://<your-server-ip>:8080`. The first time, Hommet greets you with
 4. **Summary**: save, and Hommet restarts with your settings.
 
 ![Setup, step 1](docs/setup-1.png)
-![Setup, step 2](docs/setup-2.png)
 
 ## Configuration
 
@@ -87,6 +111,9 @@ To restore, press **Restore from file**, in ⚙ or on the first page of a freshl
 
 ### Where to find the keys
 
+<details>
+<summary>Show how, service by service</summary>
+
 - **Page password**: set it in step 1 (or use the `HOMMET_PASSWORD` environment variable). Strongly recommended.
 - **TrueNAS**: create a dedicated user with the *Read-Only Administrator* role (plus *Apps write* if you want restart), then *API Keys → Add*. Use `https://`: TrueNAS revokes keys used over plain http.
 - **Paperless-ngx**: *My profile → API auth token*.
@@ -97,6 +124,8 @@ To restore, press **Restore from file**, in ⚙ or on the first page of a freshl
 - **Proxmox VE**: *Datacenter → Permissions → API Tokens*, create a token and give it the **PVEAuditor** role on `/`; paste it as `user@realm!name=secret`.
 - **Home Assistant**: your profile → *Security → Long-lived access tokens*. Entities are ids like `sensor.living_room_temperature`.
 - **Telegram** (optional, restart notifications): bot token from @BotFather and your chat id.
+
+</details>
 
 ### Custom widgets (any JSON)
 
@@ -124,6 +153,9 @@ Then, in ⚙ → Apps and devices, set that device's **Health agent** to `http:/
 
 ### Shutting down a PC
 
+<details>
+<summary>Show the steps for Windows and Linux</summary>
+
 Hommet can shut down a computer over SSH, with its own key (no password stored). In the ⚙ setup, step 3, fill in **SSH user** for the device: Hommet then shows its public key. A **Shut down** button appears next to the device when it is online (tap twice to confirm).
 
 **Windows 10/11** (once):
@@ -140,6 +172,8 @@ Hommet can shut down a computer over SSH, with its own key (no password stored).
 4. The SSH user is your Windows user name (the folder name in `C:\Users`, or type `whoami` in PowerShell: the part after `\`). The account must be an administrator.
 
 **Linux**: add the key to `~/.ssh/authorized_keys` of the user and set the command to `sudo poweroff` (the user needs passwordless sudo for `poweroff`).
+
+</details>
 
 ## Security
 
