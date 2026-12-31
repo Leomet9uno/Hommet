@@ -10,14 +10,15 @@ Disponibile in **italiano** e **inglese**. Si configura tutto **dal browser**: n
 
 ## Perché Hommet
 
-- **Frasi chiare, niente grafici misteriosi**: "Tutto funziona" oppure "1 cosa da controllare", con il motivo.
+- **Frasi chiare, niente grafici misteriosi**: "Va tutto bene" oppure "Immich non risponde", con il motivo.
 - **Sta tutto in una schermata** sul monitor del PC (senza scorrere), con una versione apposta per il telefono.
 - **Leggerissimo**: un solo file Python **senza dipendenze**, circa 30 MB di RAM. Gira tranquillo su un Raspberry Pi 3.
 - **Mostra solo quello che usi**: i widget dei servizi non configurati non compaiono.
 - **Modalità Modifica**: trascina, ridimensiona e nascondi i widget direttamente dalla pagina.
-- **Riavvia le app bloccate**: con un clic (o in automatico) riavvia un'app di TrueNAS che non risponde.
+- **Riavvia le app bloccate**: tenendo premuto un pulsante (o in automatico) riavvia un'app di TrueNAS che non risponde.
 - **Configurazione dal browser**: 4 passi guidati con il pulsante **Prova** per ogni servizio; poi cambi tutto quando vuoi dall'ingranaggio ⚙.
 - **Password della pagina** facoltativa.
+- **I guasti passano davanti**: nel tema Classico il riquadro con un problema si illumina e sale in cima. Tocca un riquadro per aprirlo con tutti i dettagli.
 - **Dice la causa, non solo i sintomi**: se più app cadono insieme, controlla la macchina che le ospita e scrive "probabilmente è il NAS".
 - **Previsioni sullo spazio**: "al ritmo attuale si riempie tra 14 mesi", per il NAS e per Hetzner (dopo 7 giorni di misure).
 
