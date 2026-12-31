@@ -15,7 +15,7 @@ Services, NAS, backups, ad blocking, devices, calendar, documents and news on on
 
 [![Hommet in action: click for the video](docs/promo-en.webp)](docs/promo-en.mp4)
 
-[▶ Watch the video (41 seconds)](docs/promo-en.mp4) · [Install with one command](#install-docker)
+[▶ Watch the video (40 seconds)](docs/promo-en.mp4) · [Install with one command](#install-docker)
 
 </div>
 
@@ -214,7 +214,7 @@ Ideas, bug reports and new widgets are welcome: see [CONTRIBUTING.md](CONTRIBUTI
 
 ## License
 
-[MIT](LICENSE). Fonts: [Montserrat](https://github.com/JulietaUla/Montserrat) and [Geist Mono](https://github.com/vercel/geist-font), [Newsreader](https://github.com/productiontype/Newsreader) and [Archivo](https://github.com/Omnibus-Type/Archivo), all under the SIL Open Font License (see `static/fonts`). The Control room theme includes React, Motion and NumberFlow, all MIT (see `static/sala-licenze.txt`).
+[MIT](LICENSE). Fonts: [Montserrat](https://github.com/JulietaUla/Montserrat) and [Geist Mono](https://github.com/vercel/geist-font), [Newsreader](https://github.com/productiontype/Newsreader) and [Archivo](https://github.com/Omnibus-Type/Archivo), all under the SIL Open Font License (see `static/fonts`). Drums in the video: [VCSL](https://github.com/sgossner/VCSL), CC0. The Control room theme includes React, Motion and NumberFlow, all MIT (see `static/sala-licenze.txt`).
 
 ## ☕ Support the project
 

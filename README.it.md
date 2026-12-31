@@ -15,7 +15,7 @@ Servizi, NAS, backup, blocco pubblicità, dispositivi, calendario, documenti e n
 
 [![Hommet in azione: tocca per il video](docs/promo-it.webp)](docs/promo-it.mp4)
 
-[▶ Guarda il video (41 secondi)](docs/promo-it.mp4) · [Installa con un comando](#installazione-docker)
+[▶ Guarda il video (40 secondi)](docs/promo-it.mp4) · [Installa con un comando](#installazione-docker)
 
 </div>
 
@@ -214,7 +214,7 @@ Idee, segnalazioni e nuovi widget sono benvenuti: vedi [CONTRIBUTING.md](CONTRIB
 
 ## Licenza
 
-[MIT](LICENSE). Caratteri: [Montserrat](https://github.com/JulietaUla/Montserrat), [Geist Mono](https://github.com/vercel/geist-font), [Newsreader](https://github.com/productiontype/Newsreader) e [Archivo](https://github.com/Omnibus-Type/Archivo), tutti con licenza SIL Open Font License (vedi `static/fonts`). Il tema Sala di controllo include React, Motion e NumberFlow, tutti MIT (vedi `static/sala-licenze.txt`).
+[MIT](LICENSE). Caratteri: [Montserrat](https://github.com/JulietaUla/Montserrat), [Geist Mono](https://github.com/vercel/geist-font), [Newsreader](https://github.com/productiontype/Newsreader) e [Archivo](https://github.com/Omnibus-Type/Archivo), tutti con licenza SIL Open Font License (vedi `static/fonts`). Percussioni del video: [VCSL](https://github.com/sgossner/VCSL), CC0. Il tema Sala di controllo include React, Motion e NumberFlow, tutti MIT (vedi `static/sala-licenze.txt`).
 
 ## ☕ Supporta il progetto
 
