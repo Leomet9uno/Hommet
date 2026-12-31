@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+- **New theme: Control room** ("Sala di controllo"). One soft light behind the page tells how the home is doing: green when all is well, amber when something needs a look, red when something is down. Colour is used for nothing else.
+- A big headline says it in words. The NAS sits in the middle and the other cards around it; **when something breaks, its card takes the big spot** with the button to fix it, then goes back once it is solved.
+- Tap a card and it **opens full screen** with charts, details and buttons. On a phone the cards are swiped with a finger, with the app bar at the bottom.
+- Restart, shut down and power on ask for a second tap, as in Journal and Breath. ✎ opens a simple list to reorder or hide cards (shared by all themes).
+- Pick it in ⚙ Settings or with ◐. It is built with React, Motion and NumberFlow, and is **downloaded only when selected**: the other themes stay as light as before. With "reduce motion" on, the light and the cards stay still.
+
 ## 0.11.0
 The **Classic** theme is refreshed. Journal and Breath are unchanged.
 - **One status message** under the greeting ("All is well", or what is wrong and since when) instead of repeating it in three places. The green of things that work is softer, so a problem stands out.

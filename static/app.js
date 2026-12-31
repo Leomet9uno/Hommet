@@ -226,13 +226,29 @@ function heroParts() {
 // ------------------------------------------------------------ tema Giornale / Journal theme
 // la prima pagina di un quotidiano: un titolo che riassume la casa, poi le "colonne"
 // a newspaper front page: one headline that sums up the home, then the "columns"
-const THEMES = ["classic", "journal", "breath"];
-const theme = () => (D && THEMES.includes(D.tema) ? D.tema : "classic");
+const THEMES = ["classic", "journal", "breath", "control"];
+const theme = () => (D && THEMES.includes(D.tema) && !(D.tema === "control" && salaFailed) ? D.tema : "classic");
 function applyTheme(t) {
   THEMES.forEach(x => document.documentElement.classList.toggle("t-" + x, x === t));
   try { localStorage.setItem("hommet_tema", t); } catch (e) {}
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.content = t === "journal" ? "#F4EFE6" : t === "breath" ? "#0B1412" : "#11100E";
+  if (m) m.content = t === "journal" ? "#F4EFE6" : t === "breath" ? "#0B1412" : t === "control" ? "#050807" : "#11100E";
+  if (t !== "control" && window.Sala) window.Sala.stop();
+}
+// ------------------------------------------------------------ tema Sala di controllo / Control room theme
+// scritto in React (sorgente in sala/): si scarica solo quando è scelto, gli altri temi restano leggeri
+// written in React (source in sala/): downloaded only when selected, the other themes stay light
+let salaLoading = false, salaFailed = false;
+function renderSala() {
+  if (window.Sala) { window.Sala.render(); return; }
+  if (salaLoading) return;
+  salaLoading = true;
+  const css = document.createElement("link"), js = document.createElement("script");
+  css.rel = "stylesheet"; css.href = "/sala.css"; js.src = "/sala.js";
+  const ready = [css, js].map(el => new Promise((ok, ko) => { el.onload = ok; el.onerror = ko; }));
+  document.head.append(css, js);
+  Promise.all(ready).then(() => { salaLoading = false; render(); })
+    .catch(() => { salaLoading = false; salaFailed = true; render(); }); // non arriva: si resta sul Classico / not loading: fall back to Classic
 }
 function journalHeadline(p) {
   const h = new Date().getHours();
@@ -932,6 +948,12 @@ function render() {
   const active = document.activeElement && document.activeElement.id === "q" ? document.getElementById("q").value : null;
   const th = theme();
   applyTheme(th);
+  document.title = D.nome || "Hommet";
+  if (th === "control") { // la sala di controllo si disegna da sola / the control room draws itself
+    document.getElementById("app").innerHTML = ""; lastHtml = ""; lastNode = null; lastTheme = th; EDIT = false; WORK = null;
+    renderSala(); markSeen();
+    return;
+  }
   const head = th === "journal" ? renderJournalHead() : th === "breath" ? renderBreathHead() : renderTop() + `<div class="heroRow">${classicHero()}</div>`;
   const html = head + renderBento().replace(SPLIT, () => renderApps()) + renderEditBar();
   // niente da cambiare: non ridisegniamo (evita il tremolio delle icone su iPhone)
@@ -949,7 +971,6 @@ function render() {
   document.getElementById("app").classList.remove("plain");
   document.documentElement.classList.remove("free");
   document.getElementById("tab").style.display = "";
-  document.title = D.nome || "Hommet";
   if (active !== null) { const q = document.getElementById("q"); q.value = active; q.focus(); }
   bind();
   fitLists();
@@ -960,10 +981,12 @@ function render() {
     document.documentElement.classList.add("intro");
     clearTimeout(introT); introT = setTimeout(() => document.documentElement.classList.remove("intro"), 2600);
   }
-  if (firstRender) {
-    firstRender = false;
-    setTimeout(() => { try { localStorage.setItem(LAST_SEEN_KEY, String(Date.now() / 1000)); } catch (e) {} }, 15000);
-  }
+  markSeen();
+}
+function markSeen() {
+  if (!firstRender) return;
+  firstRender = false;
+  setTimeout(() => { try { localStorage.setItem(LAST_SEEN_KEY, String(Date.now() / 1000)); } catch (e) {} }, 15000);
 }
 
 function fitLists() {
@@ -982,14 +1005,14 @@ addEventListener("resize", () => {
   if (D && (wChanged || innerWidth >= 1280)) { lastHtml = ""; render(); }
 });
 
+function goSearch(text) {
+  const q = text.trim();
+  if (!q) return;
+  const hit = allApps().filter(a => a.nome.toLowerCase().startsWith(q.toLowerCase()));
+  location.href = hit.length === 1 ? hit[0].url : "https://www.google.com/search?q=" + encodeURIComponent(q);
+}
 function bind() {
-  document.getElementById("cerca").onsubmit = e => {
-    e.preventDefault();
-    const q = document.getElementById("q").value.trim();
-    if (!q) return;
-    const hit = allApps().filter(a => a.nome.toLowerCase().startsWith(q.toLowerCase()));
-    location.href = hit.length === 1 ? hit[0].url : "https://www.google.com/search?q=" + encodeURIComponent(q);
-  };
+  document.getElementById("cerca").onsubmit = e => { e.preventDefault(); goSearch(document.getElementById("q").value); };
   bindWake(document);
 }
 function bindWake(root) {

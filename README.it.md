@@ -185,4 +185,4 @@ Idee, segnalazioni e nuovi widget sono benvenuti: vedi [CONTRIBUTING.md](CONTRIB
 
 ## Licenza
 
-[MIT](LICENSE). Caratteri: [Montserrat](https://github.com/JulietaUla/Montserrat) e [Geist Mono](https://github.com/vercel/geist-font), entrambi con licenza SIL Open Font License (vedi `static/fonts`).
+[MIT](LICENSE). Caratteri: [Montserrat](https://github.com/JulietaUla/Montserrat), [Geist Mono](https://github.com/vercel/geist-font), [Newsreader](https://github.com/productiontype/Newsreader) e [Archivo](https://github.com/Omnibus-Type/Archivo), tutti con licenza SIL Open Font License (vedi `static/fonts`). Il tema Sala di controllo include React, Motion e NumberFlow, tutti MIT (vedi `static/sala-licenze.txt`).
